@@ -1,5 +1,6 @@
 import pandas as pd
 import tantivy
+from pipelines.aois.name_index.aoi_attributes import BOUNDS
 
 
 def name_analyzers(word_pattern: str) -> dict[str, tantivy.TextAnalyzer]:
@@ -34,6 +35,8 @@ def search_schema() -> tantivy.Schema:
     builder.add_text_field("alternate_words", tokenizer_name="words")
     builder.add_float_field("importance", stored=True, fast=True)
     builder.add_float_field("area_ha", stored=True, fast=True)
+    for edge in BOUNDS:
+        builder.add_float_field(edge, stored=True)
     return builder.build()
 
 
@@ -51,7 +54,7 @@ def write_search_index(records: pd.DataFrame, directory: str, word_pattern: str)
 
 
 def search_document(record: dict) -> tantivy.Document:
-    return tantivy.Document(
+    document = tantivy.Document(
         aoi_type=record["aoi_type"],
         aoi_id=record["aoi_id"],
         name=record["name"],
@@ -62,3 +65,8 @@ def search_document(record: dict) -> tantivy.Document:
         importance=float(record["importance"]),
         area_ha=0.0 if pd.isna(record["area_ha"]) else float(record["area_ha"]),
     )
+    bbox = record.get("bbox")
+    if isinstance(bbox, list):
+        for edge, value in zip(BOUNDS, bbox):
+            document.add_float(edge, float(value))
+    return document

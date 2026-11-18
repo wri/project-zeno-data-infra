@@ -8,7 +8,7 @@ import fsspec
 import tantivy
 from tantivy import Occur, Query
 
-from app.domain.models.aoi_match import AoiMatch
+from app.domain.models.aoi_match import AoiMatch, BoundingBox
 from app.domain.models.aoi_search import (
     AoiCandidate,
     AoiSearch,
@@ -63,6 +63,10 @@ class AnalyzedSearch:
 class MatchQuery:
     match: NameMatch
     query: Query
+
+
+# The stored fields holding each AOI's bounding box.
+BOUNDS = ("xmin", "ymin", "xmax", "ymax")
 
 
 class NameQueries:
@@ -216,6 +220,7 @@ class TantivyAoiNameCandidates(AoiNameCandidates):
                     document.get_first("aoi_id"),
                     document.get_first("name"),
                     document.get_first("display_name"),
+                    bounds(document),
                 ),
                 match=match_query.match,
                 within_containing_place=within_containing_place,
@@ -235,17 +240,18 @@ class TantivyAoiNameCandidates(AoiNameCandidates):
         index = self.registered(tantivy.Index(self.index.schema))
         writer = index.writer(heap_size=15_000_000, num_threads=1)
         for custom_aoi in custom_aois:
-            writer.add_document(
-                tantivy.Document(
-                    aoi_type="custom_aoi",
-                    aoi_id=custom_aoi.aoi_id,
-                    name=custom_aoi.name,
-                    name_words=custom_aoi.name,
-                    display_name=custom_aoi.name,
-                    importance=0.0,
-                    area_ha=0.0,
-                )
+            document = tantivy.Document(
+                aoi_type="custom_aoi",
+                aoi_id=custom_aoi.aoi_id,
+                name=custom_aoi.name,
+                name_words=custom_aoi.name,
+                display_name=custom_aoi.name,
+                importance=0.0,
+                area_ha=0.0,
             )
+            for edge, value in zip(BOUNDS, custom_aoi.bbox or ()):
+                document.add_float(edge, value)
+            writer.add_document(document)
         writer.commit()
         index.reload()
         return index.searcher()
@@ -254,6 +260,15 @@ class TantivyAoiNameCandidates(AoiNameCandidates):
         for name, analyzer in self.analyzers.items():
             index.register_tokenizer(name, analyzer)
         return index
+
+
+def bounds(document: tantivy.Document) -> Optional[BoundingBox]:
+    """The AOI's bounding box, or None when the index doesn't store one."""
+    values = [document.get_first(edge) for edge in BOUNDS]
+    if None in values:
+        return None
+    xmin, ymin, xmax, ymax = values
+    return (xmin, ymin, xmax, ymax)
 
 
 def searches_custom_aois(search: AoiSearch) -> bool:

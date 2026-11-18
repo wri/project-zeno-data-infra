@@ -46,3 +46,4 @@ def test_the_world_is_named_global_with_its_alternate_names():
     assert [world["name"], world["display_name"]] == ["Global", "Global"]
     assert world["alternate_names"] == ["World", "Earth"]
     assert world["area_ha"] == 5.4e7
+    assert world["bbox"] == [-180.0, -90.0, 180.0, 90.0]

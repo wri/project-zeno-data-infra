@@ -35,7 +35,11 @@ class FakeNameSearch:
 
     async def search(self, text, aoi_types, limit, custom_aois=()):
         self.searches.append((text, aoi_types, limit, list(custom_aois)))
-        return [AoiMatch("admin", "BRA.14", "Pará", "Pará, Brazil")]
+        return [
+            AoiMatch(
+                "admin", "BRA.14", "Pará", "Pará, Brazil", (-58.9, -9.8, -46.1, 2.6)
+            )
+        ]
 
 
 class FakeCustomAoiRepository:
@@ -101,6 +105,7 @@ def test_search_returns_matching_aois(name_index):
             "aoi_id": "BRA.14",
             "name": "Pará",
             "display_name": "Pará, Brazil",
+            "bbox": [-58.9, -9.8, -46.1, 2.6],
         }
     ]
     assert name_index.searches == [("para", ["admin"], 5, [])]

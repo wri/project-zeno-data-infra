@@ -1,6 +1,5 @@
 import pandas as pd
 import pytest
-
 from pipelines.aois.name_index.external_importance import ExternalDetails
 from pipelines.aois.name_index.name_records import name_records
 
@@ -29,6 +28,7 @@ def records():
             "aoi_id": ["BRA.14", "BRA.18", "BRA.99"],
             "name": ["Pará", "Paraná", None],
             "variants": [["Grão-Pará"], [], []],
+            "bbox": [[-58.9, -9.8, -46.1, 2.6], [-54.6, -26.7, -48.0, -22.5], None],
         }
     )
     external = ExternalDetails(
@@ -64,3 +64,28 @@ def test_aois_without_an_external_importance_fall_back_to_their_types(records):
         0.7,
         0.45,
     )
+
+
+def test_each_record_carries_its_aois_bounding_box(records):
+    assert records["BRA.14"]["bbox"] == [-58.9, -9.8, -46.1, 2.6]
+
+
+def test_a_bounding_box_from_the_namer_is_kept():
+    class WorldNamer(FakeNamer):
+        def names(self, aois):
+            return super().names(aois).assign(bbox=[[-180.0, -90.0, 180.0, 90.0]])
+
+    aois = pd.DataFrame(
+        {"aoi_id": ["global"], "name": ["Global"], "variants": [[]], "bbox": [None]}
+    )
+    external = ExternalDetails(
+        importance=pd.DataFrame(columns=["aoi_type", "aoi_id", "importance"]),
+        alternate_names=pd.DataFrame(columns=["aoi_type", "aoi_id", "alternate_name"]),
+        sources={},
+    )
+
+    (record,) = name_records({"admin": aois}, [WorldNamer()], external).to_dict(
+        "records"
+    )
+
+    assert record["bbox"] == [-180.0, -90.0, 180.0, 90.0]

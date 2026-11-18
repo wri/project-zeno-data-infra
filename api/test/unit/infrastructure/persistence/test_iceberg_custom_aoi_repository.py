@@ -177,7 +177,7 @@ async def test_names_owned_by_returns_only_that_users_aois(repository):
 
     owned = await repository.names_owned_by("user-1")
 
-    assert owned == [CustomAoiName("mine", "Area mine")]
+    assert owned == [CustomAoiName("mine", "Area mine", (0.0, 0.0, 1.0, 1.0))]
 
 
 @pytest.mark.asyncio

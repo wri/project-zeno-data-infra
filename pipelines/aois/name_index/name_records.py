@@ -1,7 +1,6 @@
 from typing import Iterable, Mapping, Sequence
 
 import pandas as pd
-
 from pipelines.aois.name_index.external_importance import ExternalDetails
 from pipelines.aois.name_index.namers.aoi_namer import AoiNamer, present
 
@@ -12,8 +11,9 @@ def name_records(
     external: ExternalDetails,
 ) -> pd.DataFrame:
     """One record per named AOI: its name, display name, alternate names from
-    both its source and the external source, importance and area. AOIs the
-    external source doesn't know fall back to their type's importance."""
+    both its source and the external source, importance, area and bounding
+    box. AOIs the external source doesn't know fall back to their type's
+    importance. A bounding box the namer gives is kept over the source's."""
     named = pd.concat(
         [
             namer.names(aois[namer.aoi_type]).assign(aoi_type=namer.aoi_type)
@@ -22,6 +22,7 @@ def name_records(
         ignore_index=True,
     )
     named = named[named["name"].notna()]
+    named = with_source_bounds(named, aois)
     external_names = (
         external.alternate_names.groupby(["aoi_type", "aoi_id"])["alternate_name"]
         .agg(list)
@@ -48,8 +49,26 @@ def name_records(
             "alternate_names",
             "importance",
             "area_ha",
+            "bbox",
         ]
     ]
+
+
+def with_source_bounds(
+    named: pd.DataFrame, aois: Mapping[str, pd.DataFrame]
+) -> pd.DataFrame:
+    source_bounds = pd.concat(
+        [
+            frame[["aoi_id", "bbox"]].assign(aoi_type=aoi_type)
+            for aoi_type, frame in aois.items()
+        ],
+        ignore_index=True,
+    ).rename(columns={"bbox": "source_bbox"})
+    named = named.merge(source_bounds, how="left", on=["aoi_type", "aoi_id"])
+    if "bbox" not in named.columns:
+        named["bbox"] = None
+    named["bbox"] = named["bbox"].where(named["bbox"].notna(), named["source_bbox"])
+    return named.drop(columns="source_bbox")
 
 
 def distinct(*name_lists: Iterable[str] | float) -> list[str]:

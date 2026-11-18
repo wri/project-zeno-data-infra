@@ -1,6 +1,9 @@
 from dataclasses import dataclass
+from typing import Optional
 
 from shapely.geometry import MultiPolygon
+
+from app.domain.models.aoi_match import BoundingBox
 
 
 @dataclass(frozen=True)
@@ -24,3 +27,4 @@ class CustomAoiGeometry:
 class CustomAoiName:
     aoi_id: str
     name: str
+    bbox: Optional[BoundingBox] = None

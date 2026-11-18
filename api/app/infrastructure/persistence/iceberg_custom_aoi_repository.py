@@ -192,10 +192,15 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
 
     def _names_owned_by(self, user_id: str) -> List[CustomAoiName]:
         rows = self.table().scan(
-            row_filter=EqualTo("user_id", user_id), selected_fields=("aoi_id", "name")
+            row_filter=EqualTo("user_id", user_id),
+            selected_fields=("aoi_id", "name", "xmin", "ymin", "xmax", "ymax"),
         )
         return [
-            CustomAoiName(row["aoi_id"], row["name"])
+            CustomAoiName(
+                row["aoi_id"],
+                row["name"],
+                (row["xmin"], row["ymin"], row["xmax"], row["ymax"]),
+            )
             for row in rows.to_arrow().to_pylist()
         ]
 

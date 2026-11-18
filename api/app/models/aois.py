@@ -1,4 +1,4 @@
-from typing import Annotated, Any, Dict, List, Literal, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import Field, TypeAdapter
 
@@ -33,6 +33,9 @@ class AoiMatchOut(StrictBaseModel):
     aoi_id: str
     name: str
     display_name: str
+    bbox: Optional[List[float]] = Field(
+        None, description="The AOI's bounding box as [xmin, ymin, xmax, ymax]."
+    )
 
 
 class AoiSearchResponse(Response):

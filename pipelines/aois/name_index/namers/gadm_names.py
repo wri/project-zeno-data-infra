@@ -46,6 +46,7 @@ class GadmNames(AoiNamer):
                 "alternate_names",
                 "fallback_importance",
                 "area_ha",
+                "bbox",
             ],
         )
 
@@ -70,6 +71,7 @@ class GadmNames(AoiNamer):
             "alternate_names": list(self.global_alternate_names),
             "fallback_importance": self.global_importance,
             "area_ha": countries["area_ha"].sum(),
+            "bbox": [-180.0, -90.0, 180.0, 90.0],
         }
 
     def alternate_names(self, row: dict[str, Any], level: int) -> list[str]:
