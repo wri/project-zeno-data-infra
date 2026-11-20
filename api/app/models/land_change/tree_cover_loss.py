@@ -80,29 +80,23 @@ class TreeCoverLossAnalyticsIn(AnalyticsIn):
         title="Forest Filter",
         description=(
             "Which forest to count loss in. "
-            "primary_forest: humid tropical primary forest; the default for "
-            "general deforestation or forest loss questions about areas in the "
-            "pan-tropics. "
-            "intact_forest: intact forest landscapes, large undisturbed natural "
-            "forests; for intact forest questions, or deforestation questions "
-            "about areas outside primary forest's extent. "
-            "natural_forest_only: SBTN natural forest (2020 baseline, so loss "
-            "from 2021 on), which includes secondary natural forest and "
-            "excludes plantations; for natural forest, EUDR, supply chain or "
-            "deforestation-free questions. "
+            "primary_forest: humid tropical primary forest. "
+            "intact_forest: intact forest landscapes. "
+            "natural_forest_only: SBTN natural forest, mapped in 2020, so loss "
+            "from 2021 on. "
             "natural_forest: loss broken down by SBTN natural forest class. "
-            "Leave unset when all tree cover, including plantations, is wanted."
+            "Leave unset for all tree cover, including plantations."
         ),
     )
     intersections: AllowedIntersections = Field(
-        ...,
+        default_factory=list,
         min_length=0,
         max_length=1,
         description=(
-            "List of intersection types. Drivers intersections refers to dominant "
-            "driver across all years of loss, and will return results aggregated "
-            "across all years. Fire intersection returns fire-driven tree cover "
-            "loss area AND non-fire loss, by year"
+            "Leave empty for total tree cover loss by year. driver: loss by "
+            "dominant driver, totalled across all years, only for questions "
+            "about drivers or causes. fire: loss from fires and other loss by "
+            "year, only for questions about fires."
         ),
     )
 

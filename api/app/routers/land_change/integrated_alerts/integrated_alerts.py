@@ -150,7 +150,14 @@ def create_analysis_service(
             ),
             "time_basis": "daily",
             "coverage": "2023-present, humid tropical forests",
-        }
+        },
+        "x-map-layers": [
+            {
+                "name": "integrated_alerts",
+                "title": "Integrated deforestation alerts",
+                "tile_url": "https://tiles.globalforestwatch.org/gfw_integrated_dist_alerts/latest/dynamic/{z}/{x}/{y}.png?render_type=true_color",  # noqa: E501
+            }
+        ],
     },
 )
 async def create(

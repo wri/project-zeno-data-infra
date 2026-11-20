@@ -1,6 +1,6 @@
 import pytest
 
-from analytics_tools.catalog import ApiCatalog, UnknownDatasetError
+from mcp_server.catalog import ApiCatalog, UnknownDatasetError
 
 
 def openapi_document():
@@ -11,6 +11,9 @@ def openapi_document():
                     "summary": "Create Tree Cover Loss Analysis Task",
                     "description": "Annual tree cover loss.",
                     "x-dataset": {"time_basis": "annual", "coverage": "2001-2025"},
+                    "x-map-layers": [
+                        {"name": "tree_cover_loss", "tile_url": "https://t/{z}"}
+                    ],
                     "requestBody": {
                         "content": {
                             "application/json": {
@@ -82,3 +85,11 @@ def test_describe_unknown_dataset_names_the_available_ones():
 
     with pytest.raises(UnknownDatasetError, match="tree_cover_loss"):
         catalog.describe("tree_cover_density")
+
+
+def test_describe_includes_the_datasets_map_layers():
+    catalog = ApiCatalog(openapi_document())
+
+    assert catalog.describe("tree_cover_loss").map_layers == [
+        {"name": "tree_cover_loss", "tile_url": "https://t/{z}"}
+    ]

@@ -91,7 +91,14 @@ def create_analysis_service(
             "measures": "Area of tree cover gain (ha), not net of loss",
             "time_basis": "5-year periods",
             "coverage": "2000-2020",
-        }
+        },
+        "x-map-layers": [
+            {
+                "name": "tree_cover_gain",
+                "title": "Tree cover gain",
+                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_gain_from_height/latest/default/{z}/{x}/{y}.png",  # noqa: E501
+            }
+        ],
     },
 )
 async def create(

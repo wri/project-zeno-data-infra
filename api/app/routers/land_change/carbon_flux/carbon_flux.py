@@ -71,7 +71,15 @@ def create_analysis_service(
             "time_basis": "one total for the whole period",
             "coverage": "2001-2024",
             "baseline": "Tree cover in 2000 at 30% canopy cover or more",
-        }
+        },
+        "x-map-layers": [
+            {
+                "name": "forest_carbon_net_flux",
+                "title": "Forest carbon net flux",
+                "tile_url": "https://tiles.globalforestwatch.org/gfw_forest_carbon_net_flux/v20260327/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold={canopy_cover}",  # noqa: E501
+                "parameters": {"canopy_cover": "the payload's canopy_cover"},
+            }
+        ],
     },
 )
 async def create(

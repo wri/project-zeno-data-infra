@@ -117,3 +117,14 @@ class TestTreeCoverLossAnalyticsIn:
                 forest_filter="natural_forest_only",
                 intersections=["driver"],
             )
+
+
+def test_a_request_without_intersections_is_for_total_loss():
+    request = TreeCoverLossAnalyticsIn(
+        aoi={"type": "admin", "ids": ["BRA.12.1"]},
+        start_year="2020",
+        end_year="2023",
+        canopy_cover=30,
+    )
+
+    assert request.intersections == []

@@ -56,6 +56,10 @@ class AnalyticsClient(Protocol):
         self, name: str, area_types: list[str] | None, limit: int
     ) -> list[AreaMatch]: ...
 
+    async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
+        """Start an analysis and return the link to poll for its state."""
+        ...
+
     async def subregions(
         self,
         aoi: dict[str, Any],
@@ -64,8 +68,13 @@ class AnalyticsClient(Protocol):
         limit: int,
     ) -> SubregionList: ...
 
-    async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
-        """Start an analysis and return the link to poll for its state."""
-        ...
-
     async def get_analysis(self, link: str) -> AnalysisState: ...
+
+
+class AnalyticsClients(Protocol):
+    def for_caller(
+        self, authorization: str | None, host: str | None
+    ) -> AnalyticsClient:
+        """A client that calls the API with the caller's authorization and
+        host."""
+        ...

@@ -1,9 +1,9 @@
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
-from analytics_tools.analytics_client import (
+from mcp_server.analytics_client import (
     AnalysisState,
     AnalyticsRequestError,
     AreaMatch,
@@ -13,13 +13,22 @@ from analytics_tools.analytics_client import (
 
 
 class HttpAnalyticsClient:
-    """Talks to the analytics API over HTTP on behalf of one caller, whose
-    authorization is sent with every request. Only links on the API's own base
-    URL are followed, since links can come from untrusted tool input."""
+    """Talks to the analytics API over HTTP on behalf of one caller, sending
+    the caller's authorization and host, so the API builds links the same way
+    it does for direct callers. Links are followed by their path only, and only
+    when they are on the caller's host, since they come from tool input."""
 
-    def __init__(self, http_client: httpx.AsyncClient, authorization: str | None):
+    def __init__(
+        self,
+        http_client: httpx.AsyncClient,
+        authorization: str | None,
+        host: str | None,
+    ):
         self.http_client = http_client
-        self.headers = {"Authorization": authorization} if authorization else {}
+        self.host = host or http_client.base_url.netloc.decode()
+        self.headers = {"Host": self.host}
+        if authorization:
+            self.headers["Authorization"] = authorization
 
     async def openapi_document(self) -> dict[str, Any]:
         response = await self.http_client.get("/openapi.json", headers=self.headers)
@@ -45,6 +54,10 @@ class HttpAnalyticsClient:
             )
         return matches
 
+    async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
+        response = await self.http_client.post(path, json=payload, headers=self.headers)
+        return self.json_or_raise(response)["data"]["link"]
+
     async def subregions(
         self,
         aoi: dict[str, Any],
@@ -69,14 +82,11 @@ class HttpAnalyticsClient:
             areas.append(Subregion(name=area["name"], aoi=aoi_of_area))
         return SubregionList(total=body["total"], areas=areas)
 
-    async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
-        response = await self.http_client.post(path, json=payload, headers=self.headers)
-        return self.json_or_raise(response)["data"]["link"]
-
     async def get_analysis(self, link: str) -> AnalysisState:
-        if not link.startswith(str(self.http_client.base_url)):
+        parts = urlsplit(link)
+        if parts.netloc != self.host:
             raise AnalyticsRequestError(f"Link is not an analytics API link: {link}")
-        response = await self.http_client.get(link, headers=self.headers)
+        response = await self.http_client.get(parts.path, headers=self.headers)
         data = self.json_or_raise(response)["data"]
         retry_after = response.headers.get("Retry-After")
         return AnalysisState(
@@ -94,3 +104,15 @@ class HttpAnalyticsClient:
                 f"Analytics API returned {response.status_code}: {response.text}"
             )
         return response.json()
+
+
+class HttpAnalyticsClients:
+    """Clients for each caller, sharing one connection pool to the API."""
+
+    def __init__(self, http_client: httpx.AsyncClient):
+        self.http_client = http_client
+
+    def for_caller(
+        self, authorization: str | None, host: str | None
+    ) -> HttpAnalyticsClient:
+        return HttpAnalyticsClient(self.http_client, authorization, host)

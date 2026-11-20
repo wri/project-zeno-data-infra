@@ -3,6 +3,7 @@ from typing import Any
 
 ANALYSIS_PATH_SUFFIX = "/analytics"
 DATASET_FACTS_EXTENSION = "x-dataset"
+MAP_LAYERS_EXTENSION = "x-map-layers"
 
 
 class UnknownDatasetError(ValueError):
@@ -26,6 +27,7 @@ class DatasetDetail:
     description: str
     path: str
     request_schema: dict[str, Any]
+    map_layers: list[dict[str, Any]]
 
 
 class ApiCatalog:
@@ -65,6 +67,7 @@ class ApiCatalog:
             description=operation.get("description", ""),
             path=path,
             request_schema=self.inline_references(schema, set()),
+            map_layers=operation.get(MAP_LAYERS_EXTENSION, []),
         )
 
     def find_creation_operations(self) -> dict[str, tuple[str, dict[str, Any]]]:

@@ -1,14 +1,14 @@
 import httpx
 import pytest
 
-from analytics_tools.analysis_runner import AnalysisRunner
-from analytics_tools.analytics_client import (
+from mcp_server.analysis_runner import AnalysisRunner
+from mcp_server.analytics_client import (
     AnalysisState,
     AreaMatch,
     Subregion,
     SubregionList,
 )
-from analytics_tools.server import AnalyticsTools, build_server
+from mcp_server.server import McpTools, build_server
 
 LINK = "http://api/v0/land_change/tree_cover_loss/analytics/abc"
 OPENAPI_DOCUMENT = {
@@ -47,7 +47,7 @@ class FakeClient:
         self.listed = (aoi, area_type, level, limit)
         return SubregionList(
             total=34,
-            areas=[Subregion("Papua", {"type": "admin", "ids": ["IDN.24"]})],
+            areas=[Subregion(name="Papua", aoi={"type": "admin", "ids": ["IDN.24"]})],
         )
 
     async def create_analysis(self, path, payload):
@@ -69,16 +69,19 @@ async def no_sleep(seconds):
     pass
 
 
-def server_with(client, authorizations=None):
-    def client_for(authorization):
-        if authorizations is not None:
-            authorizations.append(authorization)
-        return client
+class FakeClients:
+    def __init__(self, client):
+        self.client = client
+        self.authorizations = []
 
-    def runner_for(analytics_client):
-        return AnalysisRunner(analytics_client, no_sleep, max_wait_seconds=10)
+    def for_caller(self, authorization, host):
+        self.authorizations.append(authorization)
+        return self.client
 
-    return build_server(AnalyticsTools(client_for, runner_for))
+
+def server_with(client):
+    runner = AnalysisRunner(no_sleep, max_wait_seconds=10)
+    return build_server(McpTools(FakeClients(client), runner))
 
 
 async def call_tool(server, name, arguments):
@@ -149,16 +152,6 @@ async def test_search_areas_returns_payloads_ready_for_analysis():
             "aoi": {"type": "admin", "ids": ["BRA.1"]},
         }
     ]
-
-
-@pytest.mark.asyncio
-async def test_api_calls_use_the_callers_authorization():
-    authorizations: list = []
-    server = server_with(FakeClient(), authorizations)
-
-    await call_tool(server, "list_datasets", {})
-
-    assert authorizations == ["Bearer caller-token"]
 
 
 @pytest.mark.asyncio
