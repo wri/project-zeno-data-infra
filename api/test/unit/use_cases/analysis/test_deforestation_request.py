@@ -42,7 +42,7 @@ async def test_the_global_area_uses_intact_forest():
         MissingGeometries(), DeforestationForest(tropics_latitude=30)
     )
     request = DeforestationAnalyticsIn(
-        aoi={"type": "admin", "ids": ["global"]}, start_year="2010", end_year="2024"
+        aoi={"type": "global"}, start_year="2010", end_year="2024"
     )
 
     loss = await deforestation.tree_cover_loss_request(request)

@@ -25,6 +25,7 @@ AoiUnion = Union[
 
 
 class LandGHGInventoryAnalyticsIn(AnalyticsIn):
+    totals_the_world: ClassVar[bool] = True
     _analytics_name: str = PrivateAttr(default=ANALYTICS_NAME)
     # Not bumped for the global AOI: the thumbprint (see AnalyticsIn) already
     # serializes the aoi, so a global request hashes to its own resource id.

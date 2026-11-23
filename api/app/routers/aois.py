@@ -3,8 +3,7 @@ from typing import Callable, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import ORJSONResponse
-from pydantic import ValidationError
-from shapely.geometry import mapping
+from shapely.geometry import box, mapping
 
 from app.authentication import require_resource_watch_admin
 from app.dependencies import (
@@ -27,7 +26,7 @@ from app.models.aois import (
     AoiSubregionsResponse,
     AoiType,
     SearchableAoiType,
-    aoi_by_type,
+    aoi_from_path,
 )
 from app.use_cases.aois.aoi_name_search import AoiNameSearch
 from app.use_cases.aois.list_subregions import (
@@ -90,9 +89,17 @@ async def get_aoi(
     geometry_repository: AoiGeometryRepository = Depends(get_aoi_geometry_repository),
 ):
     try:
-        aoi = aoi_by_type.validate_python({"type": aoi_type, "ids": [aoi_id]})
-    except ValidationError:
+        aoi = aoi_from_path(aoi_type, aoi_id)
+    except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
+    if aoi.covers_globe():
+        return AoiFeatureResponse(
+            data=AoiFeature(
+                id=aoi_id,
+                geometry=mapping(box(-180, -90, 180, 90)),
+                properties={"aoi_type": aoi_type, "area_ha": None},
+            )
+        )
     try:
         geometries, areas_ha = await geometry_repository.load(aoi)
     except AoiNotFoundError:
@@ -114,8 +121,8 @@ async def get_aoi(
     description=(
         "The AOIs of `type` that lie within this AOI, largest first, up to "
         "`limit`, with how many there are in all. Admin subregions are those at "
-        "`level` (default: the next level down); the admin id global lists "
-        "countries. Other types are those whose area lies inside this AOI, so "
+        "`level` (default: the next level down); the world (`global/global`) "
+        "lists countries. Other types are those whose area lies inside this AOI, so "
         "neighbors that only share a border are left out."
     ),
 )
@@ -128,8 +135,8 @@ async def list_subregions(
     subregions: ListSubregions = Depends(get_list_subregions),
 ):
     try:
-        parent = aoi_by_type.validate_python({"type": aoi_type, "ids": [aoi_id]})
-    except ValidationError:
+        parent = aoi_from_path(aoi_type, aoi_id)
+    except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
     try:
         found = await subregions.within(parent, type, level, limit)

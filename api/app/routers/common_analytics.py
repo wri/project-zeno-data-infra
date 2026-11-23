@@ -12,6 +12,7 @@ from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
 from app.domain.repositories.custom_aoi_repository import CustomAoiRepository
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn, AnalyticsOut
+from app.models.common.areas_of_interest import AdminAreaOfInterest
 from app.models.common.base import DataMartResourceLink, DataMartResourceLinkResponse
 from app.use_cases.analysis.analysis_service import AnalysisService
 
@@ -34,11 +35,12 @@ async def reject_unsaved_custom_aois(
 def expand_global_area(
     data: AnalyticsIn, country_ids: Callable[[], Sequence[str]]
 ) -> AnalyticsIn:
-    """The request with the global admin area replaced by every country, so
-    analyses return a row per country."""
-    if not data.aoi.covers_globe():
+    """The request with the global area replaced by every country, so
+    analyses return a row per country, unless the dataset totals the world
+    itself."""
+    if not data.aoi.covers_globe() or data.totals_the_world:
         return data
-    aoi = data.aoi.model_copy(update={"ids": list(country_ids())})
+    aoi = AdminAreaOfInterest(ids=list(country_ids()))
     return data.model_copy(update={"aoi": aoi})
 
 

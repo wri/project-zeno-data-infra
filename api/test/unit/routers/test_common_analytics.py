@@ -4,6 +4,7 @@ from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     SavedCustomAreaOfInterest,
 )
+from app.models.land_change.land_ghg_inventory import LandGHGInventoryAnalyticsIn
 from app.models.land_change.tree_cover_loss import TreeCoverLossAnalyticsIn
 from app.routers.common_analytics import expand_global_area, reject_unsaved_custom_aois
 
@@ -45,11 +46,23 @@ def unreachable_countries():
 
 
 def test_the_global_area_is_analyzed_as_every_country():
-    expanded = expand_global_area(
-        tree_cover_loss_in(["global"]), lambda: ("BRA", "IDN")
+    request = TreeCoverLossAnalyticsIn(
+        aoi={"type": "global"},
+        start_year="2020",
+        end_year="2024",
+        canopy_cover=30,
+        intersections=[],
     )
 
-    assert expanded.aoi.ids == ["BRA", "IDN"]
+    expanded = expand_global_area(request, lambda: ("BRA", "IDN"))
+
+    assert (expanded.aoi.type, expanded.aoi.ids) == ("admin", ["BRA", "IDN"])
+
+
+def test_a_dataset_with_its_own_world_total_keeps_the_global_area():
+    request = LandGHGInventoryAnalyticsIn(aoi={"type": "global"})
+
+    assert expand_global_area(request, unreachable_countries) == request
 
 
 def test_other_areas_are_analyzed_as_requested():

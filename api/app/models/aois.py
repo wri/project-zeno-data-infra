@@ -3,16 +3,25 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from pydantic import Field, TypeAdapter
 
 from .common.areas_of_interest import (
+    GLOBAL_AOI_ID,
     AdminAreaOfInterest,
+    GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
 )
 from .common.base import Response, StrictBaseModel
 
-AoiType = Literal["admin", "key_biodiversity_area", "protected_area", "indigenous_land"]
+AoiType = Literal[
+    "admin", "key_biodiversity_area", "protected_area", "indigenous_land", "global"
+]
 SearchableAoiType = Literal[
-    "admin", "key_biodiversity_area", "protected_area", "indigenous_land", "custom_aoi"
+    "admin",
+    "key_biodiversity_area",
+    "protected_area",
+    "indigenous_land",
+    "custom_aoi",
+    "global",
 ]
 
 aoi_by_type = TypeAdapter(
@@ -26,6 +35,20 @@ aoi_by_type = TypeAdapter(
         Field(discriminator="type"),
     ]
 )
+
+
+def aoi_from_path(aoi_type: str, aoi_id: str):
+    """The area an `/{aoi_type}/{aoi_id}` path names. The world's only id is
+    global.
+
+    Raises:
+        ValueError: When the id is not valid for the type.
+    """
+    if aoi_type == "global":
+        if aoi_id != GLOBAL_AOI_ID:
+            raise ValueError(f"The world's id is {GLOBAL_AOI_ID}")
+        return GlobalAreaOfInterest()
+    return aoi_by_type.validate_python({"type": aoi_type, "ids": [aoi_id]})
 
 
 class AoiMatchOut(StrictBaseModel):

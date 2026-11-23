@@ -127,3 +127,35 @@ async def test_subregions_are_returned_as_areas_ready_for_analysis():
     assert subregions.total == 34
     assert subregions.areas[0].aoi == {"type": "admin", "ids": ["IDN.24"]}
     assert subregions.areas[0].name == "Papua"
+
+
+@pytest.mark.asyncio
+async def test_the_world_is_a_global_area_without_ids():
+    body = {
+        "data": [
+            {
+                "aoi_type": "global",
+                "aoi_id": "global",
+                "name": "Global",
+                "display_name": "Global",
+            }
+        ]
+    }
+    client, _ = client_returning(httpx.Response(200, json=body))
+
+    (match,) = await client.search_areas("world", None, limit=1)
+
+    assert match.aoi == {"type": "global"}
+
+
+@pytest.mark.asyncio
+async def test_subregions_of_the_world_are_asked_of_its_path():
+    body = {
+        "total": 1,
+        "data": [{"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil"}],
+    }
+    client, requests = client_returning(httpx.Response(200, json=body))
+
+    await client.subregions({"type": "global"}, "admin", level=None, limit=10)
+
+    assert requests[0].url.path == "/v0/aois/global/global/subregions"

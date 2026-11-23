@@ -5,6 +5,7 @@ import pytest
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
     ProtectedAreaOfInterest,
 )
 
@@ -35,12 +36,13 @@ class TestAdminAreaOfInterest:
     def test_aaoi_happy_path(self):
         assert AdminAreaOfInterest(type="admin", ids=["ETH"])
 
-    def test_aaoi_accepts_the_global_area(self):
-        assert AdminAreaOfInterest(type="admin", ids=["global"]).covers_globe()
-
-    def test_aaoi_rejects_the_global_area_with_other_areas(self):
+    def test_aaoi_rejects_global_as_an_admin_id(self):
         with pytest.raises(ValueError):
-            _ = AdminAreaOfInterest(type="admin", ids=["global", "BRA"])
+            _ = AdminAreaOfInterest(type="admin", ids=["global"])
+
+    def test_the_global_area_is_its_own_type_covering_the_globe(self):
+        assert GlobalAreaOfInterest().covers_globe()
+        assert not AdminAreaOfInterest(type="admin", ids=["BRA"]).covers_globe()
 
     def test_aaoi_regex_consecutive_periods(self):
         with pytest.raises(ValueError):

@@ -9,7 +9,7 @@ from app.domain.repositories.aoi_subregions import (
     AdminSubregions,
     IntersectingSubregions,
 )
-from app.models.common.areas_of_interest import GLOBAL_ADMIN_ID, admin_level
+from app.models.common.areas_of_interest import admin_level
 
 
 class UnsupportedSubregionsError(ValueError):
@@ -50,13 +50,13 @@ class ListSubregions:
         return Subregions(total=len(found), subregions=largest_first[:limit])
 
     async def admin_within(self, parent, level: Optional[int]) -> List[AoiSubregion]:
+        if parent.covers_globe():
+            return await self.admin.within(None, level or 0)
         if parent.type != "admin":
             raise UnsupportedSubregionsError(
                 "Admin subregions can only be listed for admin areas"
             )
         parent_id = parent.ids[0]
-        if parent_id == GLOBAL_ADMIN_ID:
-            return await self.admin.within(None, level or 0)
         parent_level = admin_level(parent_id)
         level = parent_level + 1 if level is None else level
         if level <= parent_level:
@@ -66,7 +66,7 @@ class ListSubregions:
         return await self.admin.within(parent_id, level)
 
     async def intersecting_within(self, parent, area_type: str) -> List[AoiSubregion]:
-        if area_type not in self.intersecting or parent.ids == [GLOBAL_ADMIN_ID]:
+        if area_type not in self.intersecting or parent.covers_globe():
             raise UnsupportedSubregionsError(
                 f"Subregions of type {area_type} can't be listed for this area"
             )

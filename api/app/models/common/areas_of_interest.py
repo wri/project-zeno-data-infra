@@ -7,9 +7,9 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .base import StrictBaseModel
 
-# The admin id for the whole world, analyzed as every country.
-GLOBAL_ADMIN_ID = "global"
-ADMIN_REGEX = rf"^([A-Z]{{3}}(\.\d+)*|{GLOBAL_ADMIN_ID})$"
+# The id the whole world goes by in area search and area paths.
+GLOBAL_AOI_ID = "global"
+ADMIN_REGEX = r"^[A-Z]{3}(\.\d+)*$"
 MAX_OTF_FEATURES = 50
 # Deeper admin areas have no precomputed results, so they're computed on the fly
 DEEPEST_PRECOMPUTED_ADMIN_LEVEL = 2
@@ -59,9 +59,6 @@ class AdminAreaOfInterest(AreaOfInterest):
     def has_precomputed_results(self) -> bool:
         return all(has_precomputed_level(admin_id) for admin_id in self.ids)
 
-    def covers_globe(self) -> bool:
-        return self.ids == [GLOBAL_ADMIN_ID]
-
     def get_ids_at_admin_level(self, admin_level):
         ids = []
         for id_str in self.ids:
@@ -79,12 +76,6 @@ class AdminAreaOfInterest(AreaOfInterest):
     def check_admin_levels(cls, v):
         if max(admin_level(admin_id) for admin_id in v) > cls.max_admin_level:
             raise ValueError(f"Maximum admin level allowed is {cls.max_admin_level}")
-        return v
-
-    @field_validator("ids", mode="after")
-    def check_global_alone(cls, v):
-        if GLOBAL_ADMIN_ID in v and len(v) > 1:
-            raise ValueError(f"'{GLOBAL_ADMIN_ID}' must be the only id")
         return v
 
     @field_validator("ids", mode="after")
@@ -129,17 +120,17 @@ class SavedCustomAreaOfInterest(AreaOfInterest):
 
 
 class GlobalAreaOfInterest(AreaOfInterest):
-    """The whole world as a single aggregate area.
-
-    Carries no ids: rather than naming areas to look up, it asks the analyzer
-    to sum the top (country) rollup tier of the precomputed admin tables into
-    one world row. Distinct from passing every country id, which yields one
-    row per country instead of one row for the world."""
+    """The whole world. Carries no ids. Datasets analyze it as every country,
+    a row per country, unless they total the world themselves (see
+    AnalyticsIn.totals_the_world)."""
 
     type: Literal["global"] = "global"
 
     async def get_geostore_id(self) -> Optional[UUID]:
         return None
+
+    def covers_globe(self) -> bool:
+        return True
 
 
 class KeyBiodiversityAreaOfInterest(AreaOfInterest):

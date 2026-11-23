@@ -66,9 +66,9 @@ class McpTools:
         questions about the regions, states, counties or protected areas of a
         place. area_type is admin, key_biodiversity_area, protected_area or
         indigenous_land; for admin, level is the admin level to list (default:
-        one below the area). The admin aoi global lists countries. When total is
-        larger than the areas returned, ask for a higher level or a smaller
-        area instead of more results."""
+        one below the area). The world, {"type": "global"}, lists countries.
+        When total is larger than the areas returned, ask for a higher level
+        or a smaller area instead of more results."""
         with errors_visible_to_model():
             client = self.caller_client(ctx)
             listed = await client.subregions(aoi, area_type, level, limit)

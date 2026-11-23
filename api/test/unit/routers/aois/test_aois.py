@@ -59,6 +59,11 @@ class FakeListSubregions:
         self.requests = []
 
     async def within(self, parent, area_type, level, limit):
+        if parent.type == "global":
+            self.requests.append(("global", area_type, level, limit))
+            return Subregions(
+                total=1, subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)]
+            )
         if parent.ids != ["IDN"]:
             raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
         self.requests.append((parent.type, parent.ids, area_type, level, limit))
@@ -175,3 +180,27 @@ def test_subregions_of_an_unknown_aoi_are_not_found(name_index):
     response = client.get("/v0/aois/admin/XYZ/subregions", headers=ADMIN)
 
     assert response.status_code == 404
+
+
+def test_the_world_lists_countries_as_its_subregions(name_index):
+    response = client.get("/v0/aois/global/global/subregions", headers=ADMIN)
+
+    assert response.status_code == 200
+    assert response.json()["data"] == [
+        {"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil"}
+    ]
+
+
+def test_the_worlds_geometry_covers_the_globe(name_index):
+    response = client.get("/v0/aois/global/global", headers=ADMIN)
+
+    assert response.status_code == 200
+    feature = response.json()["data"]
+    assert feature["properties"]["aoi_type"] == "global"
+    assert feature["geometry"]["coordinates"][0][0] in ([-180.0, -90.0], [180.0, -90.0])
+
+
+def test_global_is_the_worlds_only_id(name_index):
+    response = client.get("/v0/aois/global/BRA", headers=ADMIN)
+
+    assert response.status_code == 422

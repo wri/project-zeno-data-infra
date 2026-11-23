@@ -6,6 +6,7 @@ from ..common.analysis import AnalysisStatus, AnalyticsIn
 from ..common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
@@ -20,6 +21,7 @@ AoiUnion = Union[
     ProtectedAreaOfInterest,
     IndigenousAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
 ]
 
 

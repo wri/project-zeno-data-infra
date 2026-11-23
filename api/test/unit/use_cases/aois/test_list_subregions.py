@@ -4,6 +4,7 @@ from shapely.geometry import box
 from app.domain.models.aoi_subregion import AoiSubregion
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
+    GlobalAreaOfInterest,
     ProtectedAreaOfInterest,
 )
 from app.use_cases.aois.list_subregions import (
@@ -65,7 +66,7 @@ async def test_the_global_area_lists_countries():
     admin = FakeAdminSubregions()
 
     await list_subregions(admin=admin).within(
-        AdminAreaOfInterest(ids=["global"]), "admin", level=None, limit=50
+        GlobalAreaOfInterest(), "admin", level=None, limit=50
     )
 
     assert admin.requests == [(None, 0)]
