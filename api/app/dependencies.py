@@ -26,6 +26,7 @@ from app.infrastructure.persistence.iceberg_custom_aoi_repository import (
 from app.infrastructure.persistence.tantivy_aoi_name_candidates import (
     TantivyAoiNameCandidates,
 )
+from app.infrastructure.persistence.xarray_raster_layouts import XarrayRasterLayouts
 from app.use_cases.aois.aoi_name_search import AoiNameSearch
 from app.use_cases.aois.list_subregions import ListSubregions
 
@@ -125,3 +126,9 @@ def get_custom_aoi_repository() -> IcebergCustomAoiRepository:
     return IcebergCustomAoiRepository(
         get_custom_aoi_catalog, "custom.custom_aois", "custom.custom_aoi_cells"
     )
+
+
+@lru_cache
+def get_raster_layouts() -> XarrayRasterLayouts:
+    """Raster layouts, shared across requests so each is read once."""
+    return XarrayRasterLayouts()

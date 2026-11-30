@@ -30,6 +30,7 @@ class AreaMatch:
     name: str
     display_name: str
     aoi: dict[str, Any]
+    bbox: list[float] | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,15 @@ class AnalyticsClient(Protocol):
     ) -> SubregionList: ...
 
     async def get_analysis(self, link: str) -> AnalysisState: ...
+
+    def geometry_link(self, aoi: dict[str, Any]) -> str:
+        """Where the area's boundary can be downloaded as GeoJSON."""
+        ...
+
+    async def data_catalog(self, dataset: str | None) -> dict[str, Any]:
+        """The STAC catalog of the data behind the datasets, or one dataset's
+        collection."""
+        ...
 
 
 class AnalyticsClients(Protocol):

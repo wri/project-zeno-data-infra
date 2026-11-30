@@ -37,11 +37,19 @@ class FakeClient:
                 name="Acre",
                 display_name="Acre, Brazil",
                 aoi={"type": "admin", "ids": ["BRA.1"]},
+                bbox=[-74.0, -11.1, -66.6, -7.1],
             )
         ]
 
     async def openapi_document(self):
         return OPENAPI_DOCUMENT
+
+    async def data_catalog(self, dataset):
+        self.browsed = dataset
+        return {"type": "Collection", "id": dataset}
+
+    def geometry_link(self, aoi):
+        return f"http://analytics/v0/aois/{aoi['type']}/{aoi['ids'][0]}"
 
     async def subregions(self, aoi, area_type, level, limit):
         self.listed = (aoi, area_type, level, limit)
@@ -150,6 +158,7 @@ async def test_search_areas_returns_payloads_ready_for_analysis():
             "name": "Acre",
             "display_name": "Acre, Brazil",
             "aoi": {"type": "admin", "ids": ["BRA.1"]},
+            "bbox": [-74.0, -11.1, -66.6, -7.1],
         }
     ]
 
@@ -167,4 +176,30 @@ async def test_list_subregions_returns_areas_ready_for_analysis():
     assert result["structuredContent"] == {
         "total": 34,
         "areas": [{"name": "Papua", "aoi": {"type": "admin", "ids": ["IDN.24"]}}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_browse_data_catalog_returns_a_dataset_collection():
+    client = FakeClient()
+    server = server_with(client)
+
+    result = await call_tool(
+        server, "browse_data_catalog", {"dataset": "tree_cover_loss"}
+    )
+
+    assert client.browsed == "tree_cover_loss"
+    assert result["structuredContent"]["id"] == "tree_cover_loss"
+
+
+@pytest.mark.asyncio
+async def test_get_area_geometry_returns_a_link_instead_of_the_polygon():
+    server = server_with(FakeClient())
+
+    result = await call_tool(
+        server, "get_area_geometry", {"aoi": {"type": "admin", "ids": ["PER.26.3.2"]}}
+    )
+
+    assert result["structuredContent"] == {
+        "link": "http://analytics/v0/aois/admin/PER.26.3.2"
     }

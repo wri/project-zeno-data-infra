@@ -19,7 +19,9 @@ describe_dataset for the request schema of the chosen dataset, then
 run_analysis with a payload matching that schema, using the aoi returned by
 search_areas. For questions about the regions or protected areas of a place,
 call list_subregions and analyze them together in one payload. If the analysis
-is still pending when run_analysis returns, call get_analysis with its link."""
+is still pending when run_analysis returns, call get_analysis with its link.
+To read the data directly, as code can, call browse_data_catalog, and
+get_area_geometry for an area's boundary."""
 
 
 @contextmanager
@@ -46,7 +48,8 @@ class McpTools:
         limit: int = 10,
     ) -> list[dict[str, Any]]:
         """Find areas by place name, best match first. Each match includes the
-        aoi to use in run_analysis payloads. area_types can narrow the search
+        aoi to use in run_analysis payloads and its bbox (west, south, east,
+        north) for clipping rasters. area_types can narrow the search
         to admin, key_biodiversity_area, protected_area or indigenous_land."""
         with errors_visible_to_model():
             client = self.caller_client(ctx)
@@ -103,6 +106,27 @@ class McpTools:
             client = self.caller_client(ctx)
             return asdict(await self.runner.wait(client, link))
 
+    async def browse_data_catalog(
+        self, ctx: Context, dataset: str | None = None
+    ) -> dict[str, Any]:
+        """Browse the STAC catalog of the files behind each dataset, to read
+        the data directly instead of running an analysis. Without a dataset,
+        lists the datasets' collections; with one, returns its assets: global
+        Zarr rasters and Parquet tables of statistics precomputed per admin
+        area, each with how to open it."""
+        with errors_visible_to_model():
+            return await self.caller_client(ctx).data_catalog(dataset)
+
+    async def get_area_geometry(
+        self, aoi: dict[str, Any], ctx: Context
+    ) -> dict[str, str]:
+        """Get a link to an area's boundary, to mask rasters read from the
+        data catalog. Download it to a file, sending the same Authorization
+        header as the catalog; the GeoJSON Feature is under data. Boundaries
+        can be many megabytes, so never print or paste one."""
+        with errors_visible_to_model():
+            return {"link": self.caller_client(ctx).geometry_link(aoi)}
+
     def caller_client(self, ctx: Context) -> AnalyticsClient:
         headers = ctx.headers or {}
         return self.clients.for_caller(
@@ -121,4 +145,6 @@ def build_server(tools: McpTools) -> MCPServer:
     server.add_tool(tools.describe_dataset)
     server.add_tool(tools.run_analysis)
     server.add_tool(tools.get_analysis)
+    server.add_tool(tools.browse_data_catalog)
+    server.add_tool(tools.get_area_geometry)
     return server

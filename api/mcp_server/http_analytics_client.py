@@ -50,6 +50,7 @@ class HttpAnalyticsClient:
                     name=match["name"],
                     display_name=match["display_name"],
                     aoi=aoi_of(match["aoi_type"], match["aoi_id"]),
+                    bbox=match.get("bbox"),
                 )
             )
         return matches
@@ -81,6 +82,19 @@ class HttpAnalyticsClient:
             aoi_of_area = aoi_of(area["aoi_type"], area["aoi_id"])
             areas.append(Subregion(name=area["name"], aoi=aoi_of_area))
         return SubregionList(total=body["total"], areas=areas)
+
+    def geometry_link(self, aoi: dict[str, Any]) -> str:
+        area_type = quote(aoi["type"], safe="")
+        area_id = quote(path_id_of(aoi), safe="")
+        scheme = self.http_client.base_url.scheme
+        return f"{scheme}://{self.host}/v0/aois/{area_type}/{area_id}"
+
+    async def data_catalog(self, dataset: str | None) -> dict[str, Any]:
+        path = "/v0/stac"
+        if dataset is not None:
+            path = f"{path}/collections/{quote(dataset, safe='')}"
+        response = await self.http_client.get(path, headers=self.headers)
+        return self.json_or_raise(response)
 
     async def get_analysis(self, link: str) -> AnalysisState:
         parts = urlsplit(link)
