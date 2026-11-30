@@ -206,6 +206,21 @@ resource "prefect_deployment_schedule" "viirs_fire_alerts_daily" {
   })
 }
 
+# The weekly integrated alerts update sends the subscription emails when it
+# finishes (Sunday night). This daily run sends any it failed to, e.g. after a
+# SparkPost outage or a failed update that was re-run without send_emails. On
+# other days there's no newly ready week, so it ends without sending anything.
+resource "prefect_deployment_schedule" "subscription_emails_daily" {
+  deployment_id = prefect_deployment.gnw_zonal_stats_update.id
+  active        = terraform.workspace == "default"
+  cron          = "0 6 * * *"
+  timezone      = "America/Los_Angeles"
+  parameters = jsonencode({
+    flow_name   = "subscription_emails"
+    send_emails = true
+  })
+}
+
 
 resource "prefect_webhook" "dist_update_event" {
   name        = "dist-updated-event${local.name_suffix}"
@@ -292,8 +307,9 @@ resource "prefect_automation" "run_pipelines_on_intdist_update" {
         version   = "{{ event.payload.version }}"
         is_latest = "{{ event.payload.is_latest }}"
         flow_name = "integrated_alerts_update"
-        # TODO: add send_emails = true once the subscription emails are ready to
-        # go out.
+        # Send the week's subscription emails at the end of the update (see also
+        # subscription_emails_daily, which sends any it failed to).
+        send_emails = true
       })
       job_variables = jsonencode({})
     },
