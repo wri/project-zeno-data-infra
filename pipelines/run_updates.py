@@ -411,7 +411,7 @@ def run_updates(
 @click.option(
     "--version",
     default=None,
-    help="Dataset version (required for tcl_update and wur_update).",
+    help="Dataset version (required for tcl_update, wur_update, and land_ghg_inventory flows).",
 )
 @click.option("--overwrite", is_flag=True, help="Overwrite existing outputs.")
 @click.option("--is-latest", is_flag=True, help="Mark this version as latest.")
