@@ -5,7 +5,7 @@ lands). The API reads the files by these names, so a rename needs the same
 change there."""
 
 import re
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Dict, Iterable, Tuple
 
 from pipelines.aois.gadm import GADM_REVISION_SUFFIX
 from pipelines.aois.sources import aoi_geoparquet_uri_by_name
@@ -15,13 +15,6 @@ from pipelines.zonal_stats.aoi_sources import GeoParquetSource
 # The deepest GADM level the admin results cover for every area; deeper areas
 # are in the admin-deep results, when on a dashboard.
 DEEPEST_PRECOMPUTED_ADMIN_LEVEL = 2
-# AOI types whose results file is named after the type.
-RESULTS_NAMED_AFTER_TYPE = (
-    "custom",
-    "protected_area",
-    "key_biodiversity_area",
-    "indigenous_land",
-)
 # Each results file computed only for dashboard areas, with its AOI type (its
 # aoi_type column) and the AOI source its geometries come from.
 DASHBOARD_RESULTS = {
@@ -37,17 +30,14 @@ def results_file_name(results_name: str) -> str:
     return f"{results_name}-integrated-alerts.parquet"
 
 
-def select_results_area(aoi_type: str, aoi_id: str) -> Optional[Tuple[str, str]]:
-    """Select the results file that holds an area's alerts, by results name, and
-    the area's id in it; None for an area type without results."""
-    if aoi_type == "admin":
-        gadm_id = re.sub(GADM_REVISION_SUFFIX, "", aoi_id)
-        if gadm_id.count(".") > DEEPEST_PRECOMPUTED_ADMIN_LEVEL:
-            return "admin-deep", gadm_id
-        return "admin", gadm_id
-    if aoi_type in RESULTS_NAMED_AFTER_TYPE:
-        return aoi_type, aoi_id
-    return None
+def select_admin_results(gadm_id: str) -> Tuple[str, str]:
+    """Select the admin results file that holds a GADM area, by results name,
+    and the area's GID there, without its revision. Other AOI types' results
+    are named after the type, with the AOI's own id."""
+    gid = re.sub(GADM_REVISION_SUFFIX, "", gadm_id)
+    if gid.count(".") > DEEPEST_PRECOMPUTED_ADMIN_LEVEL:
+        return "admin-deep", gid
+    return "admin", gid
 
 
 def select_dashboard_aoi_sources(
@@ -58,9 +48,10 @@ def select_dashboard_aoi_sources(
     each version has every file."""
     aoi_ids: Dict[str, set] = {name: set() for name in DASHBOARD_RESULTS}
     for area in areas:
-        results_area = select_results_area(area.aoi_type, area.aoi_id)
-        if results_area is not None and results_area[0] in DASHBOARD_RESULTS:
-            name, aoi_id = results_area
+        name, aoi_id = area.aoi_type, area.aoi_id
+        if area.aoi_type == "admin":
+            name, aoi_id = select_admin_results(area.aoi_id)
+        if name in DASHBOARD_RESULTS:
             aoi_ids[name].add(aoi_id)
     return {
         name: GeoParquetSource(
