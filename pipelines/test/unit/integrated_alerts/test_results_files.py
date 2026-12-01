@@ -2,7 +2,7 @@ import pytest
 
 from pipelines.integrated_alerts.results_files import (
     results_file_name,
-    select_admin_results,
+    select_admin_type,
     select_dashboard_aoi_sources,
 )
 from pipelines.zeno_api import DashboardArea
@@ -16,7 +16,7 @@ from pipelines.zeno_api import DashboardArea
     ],
 )
 def test_admin_areas_below_district_have_a_results_file_of_their_own(gadm_id, expected):
-    assert select_admin_results(gadm_id) == expected
+    assert select_admin_type(gadm_id) == expected
 
 
 def test_results_file_name_follows_the_results_name():

@@ -30,10 +30,10 @@ def results_file_name(results_name: str) -> str:
     return f"{results_name}-integrated-alerts.parquet"
 
 
-def select_admin_results(gadm_id: str) -> Tuple[str, str]:
-    """Select the admin results file that holds a GADM area, by results name,
-    and the area's GID there, without its revision. Other AOI types' results
-    are named after the type, with the AOI's own id."""
+def select_admin_type(gadm_id: str) -> Tuple[str, str]:
+    """Select a GADM area's AOI type, admin or admin-deep below the precomputed
+    levels, and its GID without the revision. Each type has its own results
+    file."""
     gid = re.sub(GADM_REVISION_SUFFIX, "", gadm_id)
     if gid.count(".") > DEEPEST_PRECOMPUTED_ADMIN_LEVEL:
         return "admin-deep", gid
@@ -48,11 +48,11 @@ def select_dashboard_aoi_sources(
     each version has every file."""
     aoi_ids: Dict[str, set] = {name: set() for name in DASHBOARD_RESULTS}
     for area in areas:
-        name, aoi_id = area.aoi_type, area.aoi_id
-        if area.aoi_type == "admin":
-            name, aoi_id = select_admin_results(area.aoi_id)
-        if name in DASHBOARD_RESULTS:
-            aoi_ids[name].add(aoi_id)
+        aoi_type, aoi_id = area.aoi_type, area.aoi_id
+        if aoi_type == "admin":
+            aoi_type, aoi_id = select_admin_type(aoi_id)
+        if aoi_type in DASHBOARD_RESULTS:
+            aoi_ids[aoi_type].add(aoi_id)
     return {
         name: GeoParquetSource(
             uri=aoi_geoparquet_uri_by_name(aoi_source),

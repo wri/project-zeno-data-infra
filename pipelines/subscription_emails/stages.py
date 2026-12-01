@@ -18,7 +18,7 @@ from pipelines.aois.sources import aoi_geoparquet_uri_by_name
 from pipelines.globals import ANALYTICS_BUCKET, GADM_AOIS_URI
 from pipelines.integrated_alerts.results_files import (
     results_file_name,
-    select_admin_results,
+    select_admin_type,
 )
 from pipelines.utils import parse_s3_uri, s3_uri_exists
 from pipelines.zeno_api import Subscription
@@ -166,7 +166,7 @@ def email_subscriptions(
     for subscription in subscriptions:
         aoi_type, aoi_id = subscription.aoi_type, subscription.aoi_id
         if aoi_type == "admin":
-            aoi_type, aoi_id = select_admin_results(aoi_id)
+            aoi_type, aoi_id = select_admin_type(aoi_id)
         if subscription.dataset == "integrated_alerts" and aoi_type in EMAIL_AOI_TYPES:
             handled.append(replace(subscription, aoi_type=aoi_type, aoi_id=aoi_id))
         else:
