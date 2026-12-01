@@ -37,6 +37,16 @@ INPUT_URIS = {
 }
 
 
+# Results of the areas the weekly pipeline precomputes only when they are on a
+# dashboard, by precomputed source key and results file name prefix.
+LISTED_RESULTS_FILE_PREFIXES = {
+    "admin_deep": "admin-deep",
+    "protected_area": "protected_area",
+    "key_biodiversity_area": "key_biodiversity_area",
+    "indigenous_land": "indigenous_land",
+}
+
+
 def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
     """Resolve the full input-URI set for a given data version.
 
@@ -57,6 +67,13 @@ def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
             f"s3://lcl-analytics/zonal-statistics/integrated-alerts/{version}/"
             "custom-integrated-alerts.parquet"
         ),
+        **{
+            f"{key}_results_table_uri": (
+                f"s3://lcl-analytics/zonal-statistics/integrated-alerts/{version}/"
+                f"{file_prefix}-integrated-alerts.parquet"
+            )
+            for key, file_prefix in LISTED_RESULTS_FILE_PREFIXES.items()
+        },
     }
     return {**resolve_uris(INPUT_URIS, environment), **versioned}
 

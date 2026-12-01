@@ -45,6 +45,25 @@ def test_build_input_uris_versions_zarr_and_parquet():
         "s3://lcl-analytics/zonal-statistics/integrated-alerts/v20260706/"
         "custom-integrated-alerts.parquet"
     )
+    for key, file_name in [
+        ("admin_deep_results_table_uri", "admin-deep-integrated-alerts.parquet"),
+        (
+            "protected_area_results_table_uri",
+            "protected_area-integrated-alerts.parquet",
+        ),
+        (
+            "key_biodiversity_area_results_table_uri",
+            "key_biodiversity_area-integrated-alerts.parquet",
+        ),
+        (
+            "indigenous_land_results_table_uri",
+            "indigenous_land-integrated-alerts.parquet",
+        ),
+    ]:
+        assert uris[key] == (
+            "s3://lcl-analytics/zonal-statistics/integrated-alerts/v20260706/"
+            + file_name
+        )
     # pixel area is version-independent and still resolved
     pixel_area_uri = uris[str(Dataset.pixel_area_m2_10m)]
     assert pixel_area_uri
@@ -498,3 +517,35 @@ async def test_admin_areas_below_precomputed_levels_are_computed_on_the_fly(
 
     on_the_fly.assert_awaited_once()
     precomputed.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "aoi_type, aoi_id",
+    [("admin_deep", "BRA.1.2.3"), ("protected_area", "351784")],
+)
+@pytest.mark.asyncio
+async def test_listed_areas_are_read_from_their_own_table(tmp_path, aoi_type, aoi_id):
+    table_uri = write_results_table(
+        tmp_path / "results.parquet", [(aoi_id, "2024-02-02", "high", 2, 3.0)]
+    )
+    results = DuckDbPrecalcQueryService(table_uri=table_uri)
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources={
+            aoi_type: PrecomputedSource(results, ResultsTableCoverage(results))
+        },
+        input_uris={"x": "y"},
+    )
+    request_type = "admin" if aoi_type == "admin_deep" else aoi_type
+    analysis = make_analysis(
+        {"type": request_type, "ids": [aoi_id]},
+        start_date="2024-01-01",
+        end_date="2024-12-31",
+    )
+
+    with patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly:
+        await analyzer.analyze(analysis)
+
+    on_the_fly.assert_not_awaited()
+    assert analysis.result["aoi_id"] == [aoi_id]
+    assert analysis.result["area_ha"] == [3.0]
+    assert analysis.result["aoi_type"] == [request_type]

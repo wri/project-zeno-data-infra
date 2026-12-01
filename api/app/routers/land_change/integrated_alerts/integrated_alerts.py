@@ -14,6 +14,7 @@ from app.dependencies import (
     get_environment,
 )
 from app.domain.analyzers.integrated_alerts_analyzer import (
+    LISTED_RESULTS_FILE_PREFIXES,
     IntegratedAlertsAnalyzer,
     build_input_uris,
 )
@@ -102,6 +103,12 @@ def get_latest_integrated_alerts_version() -> str:
     return response["Body"].read().decode("utf-8").strip()
 
 
+def listed_results_source(table_uri: str) -> PrecomputedSource:
+    """Serve the listed areas that have rows in the results table."""
+    results = DuckDbPrecalcQueryService(table_uri=table_uri)
+    return PrecomputedSource(results, ResultsTableCoverage(results))
+
+
 def create_analysis_service(
     request: Request,
     analysis_repository: AnalysisRepository = Depends(get_analysis_repository),
@@ -126,6 +133,10 @@ def create_analysis_service(
                 "custom_aoi": PrecomputedSource(
                     custom_results, ResultsTableCoverage(custom_results)
                 ),
+                **{
+                    key: listed_results_source(input_uris[f"{key}_results_table_uri"])
+                    for key in LISTED_RESULTS_FILE_PREFIXES
+                },
             },
             aoi_geometry_repository=aoi_geometry_repository,
             compute_engine=request.app.state.dask_client,
