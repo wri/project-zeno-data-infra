@@ -207,13 +207,14 @@ def test_names_are_read_from_each_types_own_source(monkeypatch):
     }
 
 
-def test_named_area_names_are_read_from_their_dataset(tmp_path):
+def test_named_area_names_are_read_from_their_dataset(tmp_path, monkeypatch):
     uri = str(tmp_path / "aois.parquet")
     pd.DataFrame(
         {"aoi_id": ["6060", "7070"], "natname": ["Salonga", "Other"]}
     ).to_parquet(uri)
+    monkeypatch.setattr(stages, "aoi_geoparquet_uri_by_name", {"kba": uri}.__getitem__)
 
-    assert stages.read_dataset_aoi_names(uri, "natname", ["6060"]) == {
+    assert stages.read_dataset_aoi_names("kba", "natname", ["6060"]) == {
         "6060": "Salonga"
     }
 

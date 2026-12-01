@@ -264,12 +264,14 @@ def read_admin_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
 
 
 def read_dataset_aoi_names(
-    uri: str, name_column: str, aoi_ids: list[str]
+    dataset: str, name_column: str, aoi_ids: list[str]
 ) -> dict[str, str]:
     """Read the names of an AOI dataset's aoi_ids from its GeoParquet's
     name_column."""
     aois = pd.read_parquet(
-        uri, columns=["aoi_id", name_column], filters=[("aoi_id", "in", aoi_ids)]
+        aoi_geoparquet_uri_by_name(dataset),
+        columns=["aoi_id", name_column],
+        filters=[("aoi_id", "in", aoi_ids)],
     )
     return dict(zip(aois["aoi_id"], aois[name_column]))
 
@@ -289,15 +291,9 @@ EMAIL_AOI_TYPES: dict[str, Callable[[list[str]], dict[str, str]]] = {
     "admin": read_admin_aoi_names,
     "admin-deep": read_admin_aoi_names,
     "custom": read_custom_aoi_names,
-    "protected_area": partial(
-        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("wdpa"), "name"
-    ),
-    "key_biodiversity_area": partial(
-        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("kba"), "natname"
-    ),
-    "indigenous_land": partial(
-        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("landmark"), "name"
-    ),
+    "protected_area": partial(read_dataset_aoi_names, "wdpa", "name"),
+    "key_biodiversity_area": partial(read_dataset_aoi_names, "kba", "natname"),
+    "indigenous_land": partial(read_dataset_aoi_names, "landmark", "name"),
 }
 
 
