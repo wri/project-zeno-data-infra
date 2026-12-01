@@ -17,7 +17,7 @@ from pipelines.integrated_alerts.prefect_flows.alert_points_table import (
 from pipelines.integrated_alerts.prefect_flows.gadm_integrated_alerts import (
     integrated_alerts_area,
 )
-from pipelines.integrated_alerts.prefect_flows.vector_zonal_stats import (
+from pipelines.integrated_alerts.prefect_flows.vector_integrated_alerts import (
     integrated_alerts_vector_zonal_stats,
 )
 from pipelines.subscription_emails.prefect_flows.subscription_emails_flow import (
