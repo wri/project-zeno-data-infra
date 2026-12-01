@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pandas as pd
+
 from pipelines.aois.aoi_source import AoiSource
 from pipelines.aois.gadm import GadmSource
 from pipelines.aois.vector_file_source import VectorFileSource
@@ -64,3 +65,9 @@ def select_aoi_sources(
 def aoi_prefix(source: AoiSource) -> str:
     """Where the pipeline writes one AOI source's outputs."""
     return f"s3://{ANALYTICS_BUCKET}/vectors/aois/{source.source}/{source.version}"
+
+
+def aoi_geoparquet_uri_by_name(name: str) -> str:
+    """Locate the GeoParquet of the named AOI source, at its pinned version."""
+    (source,) = select_aoi_sources(aoi_sources(), name)
+    return f"{aoi_prefix(source)}/aois.parquet"

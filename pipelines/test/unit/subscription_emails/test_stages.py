@@ -75,15 +75,28 @@ def test_week_range_is_seven_days_ending_on_end_date():
     assert stages.week_range(date(2026, 9, 28)) == WEEK
 
 
-def test_email_subscriptions_keeps_integrated_alerts_on_admin_and_custom_aois():
-    admin = _subscription("a@x.org", "d1", "BRA.16")
-    custom = _subscription("a@x.org", "d2", "8f0c-saved", aoi_type="custom")
-    protected_area = _subscription("a@x.org", "d3", "555", aoi_type="protected_area")
+def test_email_subscriptions_keeps_integrated_alerts_on_areas_with_results():
+    handled = [
+        _subscription("a@x.org", "d1", "BRA.16"),
+        _subscription("a@x.org", "d2", "8f0c-saved", aoi_type="custom"),
+        _subscription("a@x.org", "d3", "555", aoi_type="protected_area"),
+        _subscription("a@x.org", "d4", "6060", aoi_type="key_biodiversity_area"),
+        _subscription("a@x.org", "d5", "BRA1038", aoi_type="indigenous_land"),
+    ]
+    concession = _subscription("a@x.org", "d6", "cmr-123", aoi_type="concession")
 
-    assert stages.email_subscriptions([admin, custom, protected_area]) == (
-        [admin, custom],
-        [protected_area],
+    assert stages.email_subscriptions([*handled, concession]) == (
+        handled,
+        [concession],
     )
+
+
+def test_email_subscriptions_gives_admin_areas_below_district_their_own_type():
+    (handled,), _ = stages.email_subscriptions(
+        [_subscription("a@x.org", "d1", "BRA.16.137.1_1")]
+    )
+
+    assert (handled.aoi_type, handled.aoi_id) == ("admin-deep", "BRA.16.137.1")
 
 
 def test_aoi_types_without_results_in_the_version_are_listed(monkeypatch):
@@ -183,13 +196,25 @@ def test_names_are_read_from_each_types_own_source(monkeypatch):
         stages,
         "EMAIL_AOI_TYPES",
         {
-            "admin": stages.EmailAoiType("admin.parquet", names_of),
-            "custom": stages.EmailAoiType("custom.parquet", lambda ids: {}),
+            "admin": names_of,
+            "custom": lambda ids: {},
         },
     )
 
     assert stages.read_names({"admin": ["BRA.16"], "custom": ["8f0c-saved"]}) == {
-        "BRA.16": "name of BRA.16"
+        "admin": {"BRA.16": "name of BRA.16"},
+        "custom": {},
+    }
+
+
+def test_named_area_names_are_read_from_their_dataset(tmp_path):
+    uri = str(tmp_path / "aois.parquet")
+    pd.DataFrame(
+        {"aoi_id": ["6060", "7070"], "natname": ["Salonga", "Other"]}
+    ).to_parquet(uri)
+
+    assert stages.read_dataset_aoi_names(uri, "natname", ["6060"]) == {
+        "6060": "Salonga"
     }
 
 
@@ -227,11 +252,14 @@ def test_summarize_alert_areas_splits_natural_lands_and_forest():
 def test_admin_aoi_names_go_from_aoi_up_to_country():
     aois = pd.DataFrame(
         {
-            "aoi_id": ["BRA", "BRA.16", "BRA.16.1"],
-            "adm_level": [0, 1, 2],
-            "country": ["Brazil"] * 3,
-            "name_1": [None, "Paraná", "Paraná"],
-            "name_2": [None, None, "Abatiá"],
+            "aoi_id": ["BRA", "BRA.16", "BRA.16.1", "BRA.16.1.4"],
+            "adm_level": [0, 1, 2, 3],
+            "country": ["Brazil"] * 4,
+            "name_1": [None, "Paraná", "Paraná", "Paraná"],
+            "name_2": [None, None, "Abatiá", "Abatiá"],
+            "name_3": [None, None, None, "Centro"],
+            "name_4": [None] * 4,
+            "name_5": [None] * 4,
         }
     )
 
@@ -239,6 +267,7 @@ def test_admin_aoi_names_go_from_aoi_up_to_country():
         "BRA": "Brazil",
         "BRA.16": "Paraná, Brazil",
         "BRA.16.1": "Abatiá, Paraná, Brazil",
+        "BRA.16.1.4": "Centro, Abatiá, Paraná, Brazil",
     }
 
 
@@ -277,8 +306,10 @@ def test_build_emails_matches_sample_email():
         _subscription("a@x.org", "d2", "BRA.16"),
         _subscription("b@x.org", "d3", "PER.17"),
     ]
-    areas = _areas([["BRA.16", 128.0, 96.0, 57.0], ["PER.17", 34.0, 32.0, 30.0]])
-    names = {"BRA.16": "Paraná, Brazil", "PER.17": "Madre de Dios, Peru"}
+    areas = {
+        "admin": _areas([["BRA.16", 128.0, 96.0, 57.0], ["PER.17", 34.0, 32.0, 30.0]])
+    }
+    names = {"admin": {"BRA.16": "Paraná, Brazil", "PER.17": "Madre de Dios, Peru"}}
 
     emails = stages.build_emails(subscriptions, areas, names, *WEEK, LATEST_UPDATE)
 
@@ -349,7 +380,7 @@ def test_build_emails_gives_every_field_the_template_uses():
     # fails to render it (e.g. comparing a missing number), and the email is
     # silently never sent. So the template and build_emails must stay in sync.
     subscriptions = [_subscription("a@x.org", "d1", "BRA.16")]
-    areas = _areas([["BRA.16", 128.0, 96.0, 57.0]])
+    areas = {"admin": _areas([["BRA.16", 128.0, 96.0, 57.0]])}
 
     email = stages.build_emails(subscriptions, areas, {}, *WEEK, LATEST_UPDATE)[
         "a@x.org"
@@ -368,7 +399,7 @@ def test_build_emails_leaves_out_dashboards_and_subscribers_without_alerts():
         _subscription("b@x.org", "d3", "PER.17"),
         _subscription("c@x.org", "d4", "COL.1"),
     ]
-    areas = _areas([["BRA.16", 5.0, 5.0, 5.0], ["PER.17", 0.0, 0.0, 0.0]])
+    areas = {"admin": _areas([["BRA.16", 5.0, 5.0, 5.0], ["PER.17", 0.0, 0.0, 0.0]])}
 
     emails = stages.build_emails(subscriptions, areas, {}, *WEEK, LATEST_UPDATE)
 
@@ -381,7 +412,9 @@ def test_build_emails_shows_top_dashboards_and_counts_the_rest():
     subscriptions = [
         _subscription("a@x.org", f"d{i}", f"AOI.{i}") for i in range(count)
     ]
-    areas = _areas([[f"AOI.{i}", float(i + 1), 0.0, 0.0] for i in range(count)])
+    areas = {
+        "admin": _areas([[f"AOI.{i}", float(i + 1), 0.0, 0.0] for i in range(count)])
+    }
 
     email = stages.build_emails(subscriptions, areas, {}, *WEEK, LATEST_UPDATE)[
         "a@x.org"
@@ -416,3 +449,27 @@ def test_old_sent_marker_keys_are_weeks_ended_over_30_days_ago():
     ]
 
     assert stages.old_sent_marker_keys(keys, date(2026, 11, 5)) == keys[:2]
+
+
+def test_build_emails_keeps_each_types_figures_for_a_shared_id():
+    subscriptions = [
+        _subscription("a@x.org", "d1", "6060", aoi_type="protected_area"),
+        _subscription("a@x.org", "d2", "6060", aoi_type="key_biodiversity_area"),
+    ]
+    areas = {
+        "protected_area": _areas([["6060", 7.0, 7.0, 7.0]]),
+        "key_biodiversity_area": _areas([["6060", 2.0, 2.0, 2.0]]),
+    }
+    names = {
+        "protected_area": {"6060": "A park"},
+        "key_biodiversity_area": {"6060": "A KBA"},
+    }
+
+    email = stages.build_emails(subscriptions, areas, names, *WEEK, LATEST_UPDATE)[
+        "a@x.org"
+    ]
+
+    assert [(d["name"], d["total_area"]) for d in email["dashboards"]] == [
+        ("A park", "7 ha"),
+        ("A KBA", "2 ha"),
+    ]

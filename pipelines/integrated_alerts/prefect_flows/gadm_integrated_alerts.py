@@ -6,6 +6,7 @@ from shapely.geometry import Polygon
 
 from pipelines.globals import sbtn_natural_lands_zarr_uri
 from pipelines.integrated_alerts.prefect_flows import integrated_alerts_common_tasks
+from pipelines.integrated_alerts.results_files import results_file_name
 from pipelines.prefect_flows import common_tasks
 from pipelines.utils import s3_uri_exists
 
@@ -35,7 +36,7 @@ def integrated_alerts_area(
     if bbox is None:
         result_uri = (
             f"{integrated_alerts_common_tasks.INTEGRATED_ALERTS_PREFIX}"
-            f"/{version}/admin-integrated-alerts.parquet"
+            f"/{version}/{results_file_name('admin')}"
         )
         if not overwrite and s3_uri_exists(result_uri):
             return result_uri

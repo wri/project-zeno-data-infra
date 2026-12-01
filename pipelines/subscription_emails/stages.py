@@ -1,9 +1,9 @@
 import hashlib
 import json
-import re
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Callable, Optional
 
 import boto3
@@ -14,7 +14,12 @@ from pyarrow import fs as pafs
 from pyiceberg.catalog import load_catalog
 from pyiceberg.expressions import In
 
+from pipelines.aois.sources import aoi_geoparquet_uri_by_name
 from pipelines.globals import ANALYTICS_BUCKET, GADM_AOIS_URI
+from pipelines.integrated_alerts.results_files import (
+    results_file_name,
+    select_results_area,
+)
 from pipelines.utils import parse_s3_uri, s3_uri_exists
 from pipelines.zeno_api import Subscription
 
@@ -29,6 +34,8 @@ EMAIL_CONFIDENCES = ["high", "highest"]
 # vegetation;
 NATURAL_LANDS_CLASSES = list(range(2, 12))
 NATURAL_FOREST_CLASSES = [2, 5, 8, 9]
+# The GADM AOIs' own names at levels 1 to 5, from the GADM AOI dataset.
+GADM_NAME_COLUMNS = ["name_1", "name_2", "name_3", "name_4", "name_5"]
 # Dashboards shown in the email's table; the rest are only counted.
 MAX_DASHBOARDS = 10
 # Links in the email, to all of the user's dashboards, to each one, and to the
@@ -153,19 +160,18 @@ def email_subscriptions(
     subscriptions: list[Subscription],
 ) -> tuple[list[Subscription], list[Subscription]]:
     """Split subscriptions into those the email handles (integrated alerts on
-    admin and custom AOIs) and the rest. The handled admin subscriptions' aoi_ids
-    leave out the GADM GID's revision suffix (BRA.22.10_2 -> BRA.22.10), to match
-    the results and the AOI names, as pipelines.aois.gadm.gadm_ids does."""
+    areas with results) and the rest. Each handled subscription's aoi_type and
+    aoi_id become those of the results file holding its area."""
     handled, skipped = [], []
     for subscription in subscriptions:
+        results_area = select_results_area(subscription.aoi_type, subscription.aoi_id)
         if (
             subscription.dataset == "integrated_alerts"
-            and subscription.aoi_type in EMAIL_AOI_TYPES
+            and results_area is not None
+            and results_area[0] in EMAIL_AOI_TYPES
         ):
-            if subscription.aoi_type == "admin":
-                aoi_id = re.sub(r"_\d+$", "", subscription.aoi_id)
-                subscription = replace(subscription, aoi_id=aoi_id)
-            handled.append(subscription)
+            aoi_type, aoi_id = results_area
+            handled.append(replace(subscription, aoi_type=aoi_type, aoi_id=aoi_id))
         else:
             skipped.append(subscription)
     return handled, skipped
@@ -190,8 +196,7 @@ def group_aoi_types_by_email(
 
 
 def alert_results_uri(version: str, aoi_type: str) -> str:
-    file_name = EMAIL_AOI_TYPES[aoi_type].results_file_name
-    return f"{INTEGRATED_ALERTS_PREFIX}/{version}/{file_name}"
+    return f"{INTEGRATED_ALERTS_PREFIX}/{version}/{results_file_name(aoi_type)}"
 
 
 def list_aoi_types_without_results(version: str) -> set[str]:
@@ -252,10 +257,21 @@ def summarize_alert_areas(alerts: pd.DataFrame) -> pd.DataFrame:
 def read_admin_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
     """Display names like "Paraná, Brazil" for GADM aoi_ids."""
     table = _s3_dataset([GADM_AOIS_URI]).to_table(
-        columns=["aoi_id", "adm_level", "country", "name_1", "name_2"],
+        columns=["aoi_id", "adm_level", "country", *GADM_NAME_COLUMNS],
         filter=ds.field("aoi_id").isin(aoi_ids),
     )
     return admin_aoi_names(table.to_pandas())
+
+
+def read_dataset_aoi_names(
+    uri: str, name_column: str, aoi_ids: list[str]
+) -> dict[str, str]:
+    """Read the names of an AOI dataset's aoi_ids from its GeoParquet's
+    name_column."""
+    aois = pd.read_parquet(
+        uri, columns=["aoi_id", name_column], filters=[("aoi_id", "in", aoi_ids)]
+    )
+    return dict(zip(aois["aoi_id"], aois[name_column]))
 
 
 def read_custom_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
@@ -268,36 +284,38 @@ def read_custom_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
     return dict(zip(rows.column("aoi_id").to_pylist(), rows.column("name").to_pylist()))
 
 
-@dataclass(frozen=True)
-class EmailAoiType:
-    """Where the email reads one AOI type's alert areas and names."""
-
-    results_file_name: str  # in each integrated alerts version's folder
-    read_names: Callable[[list[str]], dict[str, str]]
-
-
-# The AOI types the email covers. Their results files share one schema.
-EMAIL_AOI_TYPES = {
-    "admin": EmailAoiType("admin-integrated-alerts.parquet", read_admin_aoi_names),
-    "custom": EmailAoiType("custom-integrated-alerts.parquet", read_custom_aoi_names),
+# Each AOI type the email covers, by results name, with its names' reader.
+EMAIL_AOI_TYPES: dict[str, Callable[[list[str]], dict[str, str]]] = {
+    "admin": read_admin_aoi_names,
+    "admin-deep": read_admin_aoi_names,
+    "custom": read_custom_aoi_names,
+    "protected_area": partial(
+        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("wdpa"), "name"
+    ),
+    "key_biodiversity_area": partial(
+        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("kba"), "natname"
+    ),
+    "indigenous_land": partial(
+        read_dataset_aoi_names, aoi_geoparquet_uri_by_name("landmark"), "name"
+    ),
 }
 
 
-def read_names(aoi_ids_by_type: dict[str, list[str]]) -> dict[str, str]:
-    """Read the display names of these AOIs, each from its type's name source."""
-    names: dict[str, str] = {}
-    for aoi_type, aoi_ids in aoi_ids_by_type.items():
-        names.update(EMAIL_AOI_TYPES[aoi_type].read_names(aoi_ids))
-    return names
+def read_names(aoi_ids_by_type: dict[str, list[str]]) -> dict[str, dict[str, str]]:
+    """Read the display names of these AOIs by type, each from its type's name
+    source. Ids are only unique within a type."""
+    return {
+        aoi_type: EMAIL_AOI_TYPES[aoi_type](aoi_ids)
+        for aoi_type, aoi_ids in aoi_ids_by_type.items()
+    }
 
 
 def admin_aoi_names(aois: pd.DataFrame) -> dict[str, str]:
     """Names of GADM AOIs, from the AOI itself up to its country, e.g. "Brazil",
     "Paraná, Brazil" or "Abatiá, Paraná, Brazil"."""
-    name_columns = {0: ["country"], 1: ["name_1", "country"]}
     names = {}
     for aoi in aois.itertuples():
-        columns = name_columns.get(aoi.adm_level, ["name_2", "name_1", "country"])
+        columns = [*reversed(GADM_NAME_COLUMNS[: aoi.adm_level]), "country"]
         names[aoi.aoi_id] = ", ".join(getattr(aoi, column) for column in columns)
     return names
 
@@ -335,30 +353,35 @@ def _bar_pct(area_ha: float, max_total_ha: float) -> int:
 
 def build_emails(
     subscriptions: list[Subscription],
-    areas: pd.DataFrame,
-    names: dict[str, str],
+    areas: dict[str, pd.DataFrame],
+    names: dict[str, dict[str, str]],
     start_date: date,
     end_date: date,
     latest_update: date,
 ) -> dict[str, dict]:
     """The SparkPost substitution_data of each subscriber's email, by email
     address, for the week from start_date to end_date, using the integrated
-    alerts version of date latest_update. Each dashboard (with one AOI) with
-    alerts in the week is a row; rows are ranked by total area and only the top
-    MAX_DASHBOARDS are shown. Subscribers whose dashboards have no alerts get no
-    email."""
-    areas_by_aoi = areas.set_index("aoi_id")
+    alerts version of date latest_update. Areas and names are by AOI type, then
+    aoi_id. Each dashboard (with one AOI) with alerts in the week is a row; rows
+    are ranked by total area and only the top MAX_DASHBOARDS are shown.
+    Subscribers whose dashboards have no alerts get no email."""
+    areas_by_aoi = {
+        aoi_type: type_areas.set_index("aoi_id")
+        for aoi_type, type_areas in areas.items()
+    }
     dashboards_by_email: dict[str, dict[str, dict]] = defaultdict(dict)
     for subscription in subscriptions:
-        if subscription.aoi_id not in areas_by_aoi.index:
+        type_areas = areas_by_aoi.get(subscription.aoi_type)
+        if type_areas is None or subscription.aoi_id not in type_areas.index:
             continue
-        aoi_areas = areas_by_aoi.loc[subscription.aoi_id]
+        aoi_areas = type_areas.loc[subscription.aoi_id]
         if aoi_areas.total_ha <= 0:
             continue
+        type_names = names.get(subscription.aoi_type, {})
         # Keyed by dashboard, so a dashboard subscribed twice is shown once.
         dashboards_by_email[subscription.user_email][subscription.dashboard_id] = {
             "dashboard_id": subscription.dashboard_id,
-            "name": names.get(subscription.aoi_id, subscription.aoi_id),
+            "name": type_names.get(subscription.aoi_id, subscription.aoi_id),
             "total_ha": float(aoi_areas.total_ha),
             "natural_lands_ha": float(aoi_areas.natural_lands_ha),
             "natural_forest_ha": float(aoi_areas.natural_forest_ha),

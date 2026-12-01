@@ -6,7 +6,7 @@ spatially grouped, so a tile's read touches only the files or row groups near
 it."""
 
 from dataclasses import dataclass, replace
-from typing import Dict, Optional, Protocol
+from typing import Dict, Optional, Protocol, Tuple
 
 import geopandas as gpd
 import pandas as pd
@@ -99,6 +99,43 @@ class IcebergSource:
         return table.scan(
             row_filter=row_filter, selected_fields=columns, snapshot_id=self.snapshot_id
         )
+
+
+@dataclass(frozen=True)
+class GeoParquetSource:
+    """Read listed AOIs from an AOI dataset's GeoParquet, as the AOI pipeline
+    writes it: sorted by aoi_id with a covering bbox column, so reading a few
+    ids touches only their row groups."""
+
+    uri: str
+    aoi_type: str
+    aoi_ids: Tuple[str, ...]
+
+    def read_bounds(self) -> pd.DataFrame:
+        if not self.aoi_ids:
+            return pd.DataFrame(columns=["aoi_id", "xmin", "ymin", "xmax", "ymax"])
+        # Only the bbox fields, not the geometries: some are many MB.
+        return pd.read_parquet(
+            self.uri,
+            columns=["aoi_id", "bbox.xmin", "bbox.ymin", "bbox.xmax", "bbox.ymax"],
+            filters=[("aoi_id", "in", list(self.aoi_ids))],
+        )
+
+    def read(self, bounds: Bounds) -> gpd.GeoDataFrame:
+        if not self.aoi_ids:
+            return gpd.GeoDataFrame(
+                {"aoi_id": []}, geometry=gpd.GeoSeries([]), crs="EPSG:4326"
+            )
+        return gpd.read_parquet(
+            self.uri,
+            columns=["aoi_id", "geometry"],
+            filters=[("aoi_id", "in", list(self.aoi_ids))],
+            bbox=bounds,
+        ).reset_index(drop=True)
+
+    @property
+    def provenance(self) -> Dict[str, str]:
+        return {"aoi_source": f"geoparquet:{self.uri}"}
 
 
 def custom_aoi_source() -> IcebergSource:
