@@ -61,7 +61,7 @@ def get_aoi_geometry_repository() -> AoiGeometryRepository:
                 f"{vectors}/wdpa/v202512/aois.parquet"
             ),
             "indigenous_land": GeoParquetAoiGeometryRepository(
-                f"{vectors}/landmark/v20260617/aois.parquet"
+                f"{vectors}/landmark/v20250625/aois.parquet"
             ),
             "custom_aoi": get_custom_aoi_repository(),
         }

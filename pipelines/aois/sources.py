@@ -38,9 +38,12 @@ def aoi_sources() -> tuple[AoiSource, ...]:
         ),
         VectorFileSource(
             source="landmark",
-            version="v20260617",
-            uri="s3://wri-lcl-public-unsafe/20260617_IP_LC_and_Indicative.gdb.zip",
-            layer="IP_LC_Indicative_20260617",
+            # Zeno ingests this same file. Landmark renumbers ids between
+            # releases, so both must read the same one for an id to name the
+            # same area.
+            version="v20250625",
+            uri="s3://gfw-data-lake/landmark_ip_lc_and_indicative_poly/v20250625/"
+            "vector/epsg-4326/default.ndjson",
             id_column="landmark_id",
             # Esri-computed in the source projection, so stale after reprojecting
             dropped_columns=("shape_length", "shape_area"),
