@@ -921,6 +921,59 @@ resource "aws_s3tables_table_bucket" "tables" {
   name = "lcl-tables${local.name_suffix}"
 }
 
+# Read-only access to the VIIRS fire alerts table for other AWS accounts' roles:
+# gfw-tile-cache's datashader tiles, in the GFW account, load the last year of
+# alerts from it. Production only. Each role also needs these s3tables actions
+# on this bucket in its own account's IAM policy.
+locals {
+  viirs_table_readers = terraform.workspace == "default" ? [
+    "arn:aws:iam::401951483516:role/gfw-tile-cache-ECS_TaskRole",
+  ] : []
+}
+
+data "aws_iam_policy_document" "tables_bucket" {
+  # the Iceberg REST catalog's config and namespace lookups
+  statement {
+    sid       = "ViirsTableReadersBucket"
+    actions   = ["s3tables:GetTableBucket", "s3tables:GetNamespace"]
+    resources = [aws_s3tables_table_bucket.tables.arn]
+    principals {
+      type        = "AWS"
+      identifiers = local.viirs_table_readers
+    }
+  }
+  # loading the table's metadata and reading its data files
+  statement {
+    sid = "ViirsTableReadersTable"
+    actions = [
+      "s3tables:GetTable",
+      "s3tables:GetTableMetadataLocation",
+      "s3tables:GetTableData",
+    ]
+    resources = ["${aws_s3tables_table_bucket.tables.arn}/table/*"]
+    principals {
+      type        = "AWS"
+      identifiers = local.viirs_table_readers
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3tables:namespace"
+      values   = [aws_s3tables_namespace.alerts.namespace]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3tables:tableName"
+      values   = ["viirs_fire_alerts"]
+    }
+  }
+}
+
+resource "aws_s3tables_table_bucket_policy" "tables" {
+  count            = length(local.viirs_table_readers) > 0 ? 1 : 0
+  table_bucket_arn = aws_s3tables_table_bucket.tables.arn
+  resource_policy  = data.aws_iam_policy_document.tables_bucket.json
+}
+
 # Alert points written by the pipelines, such as VIIRS fire alerts. The pipelines
 # create the tables, since this provider can't declare their partitions.
 resource "aws_s3tables_namespace" "alerts" {
