@@ -1,8 +1,9 @@
 from functools import partial
-from typing import Dict, Optional
+from typing import Dict, Optional, Sequence
 
 import dask.dataframe as dd
 import numpy as np
+import pandas as pd
 from flox.xarray import xarray_reduce
 
 from app.analysis.common.analysis import (
@@ -13,6 +14,7 @@ from app.analysis.common.analysis import (
     to_land_filter_mask,
 )
 from app.domain.analyzers.zonal_statistics_analyzer import ZonalStatisticsAnalyzer
+from app.domain.models.analysis import Analysis
 from app.domain.models.dataset import Dataset
 from app.domain.models.environment import Environment, resolve_uris
 from app.domain.repositories.precomputed_table import sql_string_list
@@ -61,10 +63,48 @@ def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
     return {**resolve_uris(INPUT_URIS, environment), **versioned}
 
 
+def bin_starts(alert_dates: pd.Series, interval: str) -> pd.Series:
+    """The first day of the calendar week (from Monday) or month of each date."""
+    dates = pd.to_datetime(alert_dates)
+    if interval == "week":
+        starts = dates - pd.to_timedelta(dates.dt.weekday, unit="D")
+    else:
+        starts = dates.dt.to_period("M").dt.start_time
+    return starts.dt.strftime("%Y-%m-%d")
+
+
+def summarize_alerts(
+    result: Dict[str, list], interval: str, confidences: Sequence[str]
+) -> Dict[str, list]:
+    """Keep the alerts of these confidences and sum their area over each time
+    step of the interval, for each area and confidence."""
+    alerts = pd.DataFrame(result)
+    if alerts.empty:
+        return result
+    alerts = alerts[alerts["alert_confidence"].isin(confidences)]
+    if interval == "day":
+        return alerts.to_dict(orient="list")
+    keys = ["aoi_id", "aoi_type", "alert_confidence"]
+    if interval == "total":
+        alerts = alerts.drop(columns="alert_date")
+    else:
+        alerts = alerts.assign(alert_date=bin_starts(alerts["alert_date"], interval))
+        keys.insert(2, "alert_date")
+    summed = alerts.groupby(keys, as_index=False)["area_ha"].sum()
+    return summed.to_dict(orient="list")
+
+
 class IntegratedAlertsAnalyzer(ZonalStatisticsAnalyzer):
     """Get integrated disturbance alert areas by date and confidence for the AOIs"""
 
     model = IntegratedAlertsAnalyticsIn
+
+    async def analyze(self, analysis: Analysis) -> None:
+        await super().analyze(analysis)
+        analytics_in = self.model(**analysis.metadata)
+        analysis.result = summarize_alerts(
+            analysis.result, analytics_in.interval, analytics_in.alert_confidence
+        )
 
     def build_precomputed_query(self, analytics_in, aoi_ids) -> str:
         # The precomputed parquets are keyed by aoi_id (preaggregated to each GADM

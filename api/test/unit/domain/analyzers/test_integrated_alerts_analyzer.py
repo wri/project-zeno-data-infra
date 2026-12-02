@@ -14,6 +14,7 @@ from app.domain.analyzers import zonal_statistics_analyzer
 from app.domain.analyzers.integrated_alerts_analyzer import (
     IntegratedAlertsAnalyzer,
     build_input_uris,
+    summarize_alerts,
 )
 from app.domain.models.analysis import Analysis
 from app.domain.models.dataset import Dataset
@@ -74,10 +75,14 @@ X_VALS = np.linspace(105.0, 105.00225, 10)  # longitude, ascending
 
 
 def make_analysis(
-    aoi, start_date="2029-01-01", end_date="2032-12-31", land_filter=None
+    aoi, start_date="2029-01-01", end_date="2032-12-31", land_filter=None, **options
 ) -> Analysis:
     metadata = IntegratedAlertsAnalyticsIn(
-        aoi=aoi, start_date=start_date, end_date=end_date, land_filter=land_filter
+        aoi=aoi,
+        start_date=start_date,
+        end_date=end_date,
+        land_filter=land_filter,
+        **options,
     ).model_dump()
     return Analysis(result=None, metadata=metadata, status="pending")
 
@@ -235,6 +240,84 @@ class TestPrecomputedAdminAnalysis:
         )
 
         pd.testing.assert_frame_equal(expected, df, check_like=True, check_dtype=False)
+
+    @pytest.mark.asyncio
+    async def test_weekly_bins_of_the_chosen_confidences(
+        self, precomputed_admin_results
+    ):
+        analyzer = IntegratedAlertsAnalyzer(
+            precomputed_sources=admin_sources(precomputed_admin_results),
+            input_uris={},
+        )
+        analysis = make_analysis(
+            {"type": "admin", "ids": ["BRA.1"]},
+            start_date="2024-01-01",
+            end_date="2024-12-31",
+            interval="week",
+            alert_confidence=["high", "highest"],
+        )
+
+        await analyzer.analyze(analysis)
+
+        # 2024-06-15 is a Saturday, in the week starting Monday 2024-06-10.
+        expected = pd.DataFrame(
+            {
+                "aoi_id": ["BRA.1", "BRA.1"],
+                "aoi_type": ["admin", "admin"],
+                "alert_date": ["2024-01-01", "2024-06-10"],
+                "alert_confidence": ["high", "highest"],
+                "area_ha": [5.0, 2.0],
+            }
+        )
+        pd.testing.assert_frame_equal(
+            expected, pd.DataFrame(analysis.result), check_like=True, check_dtype=False
+        )
+
+
+class TestSummarizeAlerts:
+    daily = {
+        "aoi_id": ["BRA.1"] * 4,
+        "aoi_type": ["admin"] * 4,
+        # Monday and Sunday of one week, then the next Monday.
+        "alert_date": ["2024-01-01", "2024-01-07", "2024-01-07", "2024-01-08"],
+        "alert_confidence": ["high", "high", "low", "high"],
+        "area_ha": [1.0, 2.0, 4.0, 8.0],
+    }
+
+    def test_days_stay_as_they_are_by_default(self):
+        result = summarize_alerts(self.daily, "day", ["low", "high", "highest"])
+
+        assert pd.DataFrame(result).shape[0] == 4
+
+    def test_weeks_sum_the_days_from_monday_to_sunday(self):
+        result = pd.DataFrame(summarize_alerts(self.daily, "week", ["high"]))
+
+        assert result["alert_date"].tolist() == ["2024-01-01", "2024-01-08"]
+        assert result["area_ha"].tolist() == [3.0, 8.0]
+
+    def test_months_start_on_the_first(self):
+        result = pd.DataFrame(summarize_alerts(self.daily, "month", ["high"]))
+
+        assert result["alert_date"].tolist() == ["2024-01-01"]
+        assert result["area_ha"].tolist() == [11.0]
+
+    def test_total_is_one_row_for_each_area_and_confidence(self):
+        result = pd.DataFrame(
+            summarize_alerts(self.daily, "total", ["low", "high", "highest"])
+        )
+
+        assert "alert_date" not in result
+        assert dict(zip(result["alert_confidence"], result["area_ha"])) == {
+            "high": 11.0,
+            "low": 4.0,
+        }
+
+    def test_no_alerts_gives_empty_columns(self):
+        empty = {column: [] for column in self.daily}
+
+        result = summarize_alerts(empty, "total", ["high"])
+
+        assert result["area_ha"] == []
 
 
 class TestPrecomputedCustomAnalysis:

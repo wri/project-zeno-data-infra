@@ -76,6 +76,22 @@ class IntegratedAlertsAnalyticsIn(AnalyticsIn):
             "covers natural forests only."
         ),
     )
+    interval: Literal["day", "week", "month", "total"] = Field(
+        default="day",
+        title="Interval",
+        description=(
+            "Time step to sum alert area over: day, calendar week starting on "
+            "Monday, calendar month, or total for the whole date range. Each "
+            "row's alert_date is the first day of its step; total has no "
+            "alert_date."
+        ),
+    )
+    alert_confidence: List[Literal["low", "high", "highest"]] = Field(
+        default=["low", "high", "highest"],
+        min_length=1,
+        title="Alert Confidence",
+        description="Only count alerts of these confidence levels.",
+    )
 
 
 class IntegratedAlertsAnalytics(StrictBaseModel):
