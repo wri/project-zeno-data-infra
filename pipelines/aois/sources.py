@@ -40,7 +40,8 @@ def aoi_sources() -> tuple[AoiSource, ...]:
             source="landmark",
             # Zeno ingests this same file. Landmark renumbers ids between
             # releases, so both must read the same one for an id to name the
-            # same area.
+            # same area. The API reads this release's GeoParquet
+            # (api/app/dependencies.py), so change both together.
             version="v20250625",
             uri="s3://gfw-data-lake/landmark_ip_lc_and_indicative_poly/v20250625/"
             "vector/epsg-4326/default.ndjson",

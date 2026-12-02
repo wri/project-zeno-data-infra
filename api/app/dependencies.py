@@ -60,6 +60,8 @@ def get_aoi_geometry_repository() -> AoiGeometryRepository:
             "protected_area": GeoParquetAoiGeometryRepository(
                 f"{vectors}/wdpa/v202512/aois.parquet"
             ),
+            # Must be the Landmark release in pipelines/aois/sources.py, which is
+            # the release Zeno ingests.
             "indigenous_land": GeoParquetAoiGeometryRepository(
                 f"{vectors}/landmark/v20250625/aois.parquet"
             ),
