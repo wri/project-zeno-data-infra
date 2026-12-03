@@ -96,7 +96,7 @@ def test_email_subscriptions_gives_admin_areas_below_district_their_own_type():
         [_subscription("a@x.org", "d1", "BRA.16.137.1_1")]
     )
 
-    assert (handled.aoi_type, handled.aoi_id) == ("admin-deep", "BRA.16.137.1")
+    assert (handled.aoi_type, handled.aoi_id) == ("admin_subdistrict", "BRA.16.137.1")
 
 
 def test_aoi_types_without_results_in_the_version_are_listed(monkeypatch):

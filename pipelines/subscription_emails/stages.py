@@ -286,7 +286,7 @@ def read_custom_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
 # Each AOI type the email covers, by results name, with its names' reader.
 EMAIL_AOI_TYPES: dict[str, Callable[[list[str]], dict[str, str]]] = {
     "admin": read_admin_aoi_names,
-    "admin-deep": read_admin_aoi_names,
+    "admin_subdistrict": read_admin_aoi_names,
     "custom": read_custom_aoi_names,
     "protected_area": partial(read_dataset_aoi_names, "wdpa", "name"),
     "key_biodiversity_area": partial(read_dataset_aoi_names, "kba", "natname"),

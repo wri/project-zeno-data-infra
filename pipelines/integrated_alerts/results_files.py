@@ -13,12 +13,12 @@ from pipelines.zeno_api import DashboardArea
 from pipelines.zonal_stats.aoi_sources import GeoParquetSource
 
 # The deepest GADM level the admin results cover for every area; deeper areas
-# are in the admin-deep results, when on a dashboard.
+# are in the admin_subdistrict results, when on a dashboard.
 DEEPEST_PRECOMPUTED_ADMIN_LEVEL = 2
 # Each results file computed only for dashboard areas, with its AOI type (its
 # aoi_type column) and the AOI source its geometries come from.
 DASHBOARD_RESULTS = {
-    "admin-deep": ("admin", "gadm"),
+    "admin_subdistrict": ("admin", "gadm"),
     "protected_area": ("protected_area", "wdpa"),
     "key_biodiversity_area": ("key_biodiversity_area", "kba"),
     "indigenous_land": ("indigenous_land", "landmark"),
@@ -31,12 +31,12 @@ def results_file_name(results_name: str) -> str:
 
 
 def select_admin_type(gadm_id: str) -> Tuple[str, str]:
-    """Select a GADM area's AOI type, admin or admin-deep below the precomputed
-    levels, and its GID without the revision. Each type has its own results
-    file."""
+    """Select a GADM area's AOI type, admin or admin_subdistrict below the
+    precomputed levels, and its GID without the revision. Each type has its own
+    results file."""
     gid = re.sub(GADM_REVISION_SUFFIX, "", gadm_id)
     if gid.count(".") > DEEPEST_PRECOMPUTED_ADMIN_LEVEL:
-        return "admin-deep", gid
+        return "admin_subdistrict", gid
     return "admin", gid
 
 
