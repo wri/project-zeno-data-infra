@@ -47,7 +47,9 @@ class ZonalStatisticsAnalyzer(Analyzer):
         # Admin areas below the precomputed levels are precomputed only when on
         # a dashboard, so they have a table of their own.
         deep_admin = aoi.type == "admin" and not aoi.has_precomputed_results()
-        source = self.precomputed_sources.get("admin_deep" if deep_admin else aoi.type)
+        source = self.precomputed_sources.get(
+            "admin_subdistrict" if deep_admin else aoi.type
+        )
         results = []
         otf_ids = aoi.ids
         if source is not None:

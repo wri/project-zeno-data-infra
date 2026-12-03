@@ -14,7 +14,7 @@ from app.dependencies import (
     get_environment,
 )
 from app.domain.analyzers.integrated_alerts_analyzer import (
-    LISTED_RESULTS_FILE_PREFIXES,
+    DASHBOARD_RESULTS_NAMES,
     IntegratedAlertsAnalyzer,
     build_input_uris,
 )
@@ -135,7 +135,7 @@ def create_analysis_service(
                 ),
                 **{
                     key: listed_results_source(input_uris[f"{key}_results_table_uri"])
-                    for key in LISTED_RESULTS_FILE_PREFIXES
+                    for key in DASHBOARD_RESULTS_NAMES
                 },
             },
             aoi_geometry_repository=aoi_geometry_repository,

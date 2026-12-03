@@ -46,7 +46,10 @@ def test_build_input_uris_versions_zarr_and_parquet():
         "custom-integrated-alerts.parquet"
     )
     for key, file_name in [
-        ("admin_deep_results_table_uri", "admin-deep-integrated-alerts.parquet"),
+        (
+            "admin_subdistrict_results_table_uri",
+            "admin_subdistrict-integrated-alerts.parquet",
+        ),
         (
             "protected_area_results_table_uri",
             "protected_area-integrated-alerts.parquet",
@@ -521,7 +524,7 @@ async def test_admin_areas_below_precomputed_levels_are_computed_on_the_fly(
 
 @pytest.mark.parametrize(
     "aoi_type, aoi_id",
-    [("admin_deep", "BRA.1.2.3"), ("protected_area", "351784")],
+    [("admin_subdistrict", "BRA.1.2.3"), ("protected_area", "351784")],
 )
 @pytest.mark.asyncio
 async def test_listed_areas_are_read_from_their_own_table(tmp_path, aoi_type, aoi_id):
@@ -535,7 +538,7 @@ async def test_listed_areas_are_read_from_their_own_table(tmp_path, aoi_type, ao
         },
         input_uris={"x": "y"},
     )
-    request_type = "admin" if aoi_type == "admin_deep" else aoi_type
+    request_type = "admin" if aoi_type == "admin_subdistrict" else aoi_type
     analysis = make_analysis(
         {"type": request_type, "ids": [aoi_id]},
         start_date="2024-01-01",
