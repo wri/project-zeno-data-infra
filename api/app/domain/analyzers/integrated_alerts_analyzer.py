@@ -20,7 +20,11 @@ from app.domain.models.dataset import Dataset
 from app.domain.models.environment import Environment, resolve_uris
 from app.domain.repositories.precomputed_table import sql_string_list
 from app.domain.repositories.zarr_dataset_repository import ZarrDatasetRepository
-from app.models.land_change.integrated_alerts import IntegratedAlertsAnalyticsIn
+from app.models.land_change.integrated_alerts import (
+    AlertConfidence,
+    IntegratedAlertsAnalyticsIn,
+    Interval,
+)
 
 ALERTS_CONFIDENCE = {2: "low", 3: "high", 4: "highest"}
 
@@ -64,7 +68,7 @@ def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
     return {**resolve_uris(INPUT_URIS, environment), **versioned}
 
 
-def bin_starts(alert_dates: pd.Series, interval: str) -> pd.Series:
+def bin_starts(alert_dates: pd.Series, interval: Interval) -> pd.Series:
     """The first day of the calendar week (from Monday) or month of each date."""
     dates = pd.to_datetime(alert_dates)
     if interval == "week":
@@ -75,7 +79,9 @@ def bin_starts(alert_dates: pd.Series, interval: str) -> pd.Series:
 
 
 def summarize_alerts(
-    result: Dict[str, list], interval: str, confidences: Sequence[str]
+    result: Dict[str, list],
+    interval: Interval,
+    confidences: Sequence[AlertConfidence],
 ) -> Dict[str, list]:
     """Keep the alerts of these confidences and sum their area over each time
     step of the interval, for each area and confidence."""
