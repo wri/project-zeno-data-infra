@@ -106,10 +106,18 @@ def make_analysis(
 
 def admin_sources(table_uri):
     return {
-        "admin": PrecomputedSource(
-            DuckDbPrecalcQueryService(table_uri=table_uri), PrecomputedAdminLevels()
-        )
+        "admin": [
+            PrecomputedSource(
+                DuckDbPrecalcQueryService(table_uri=table_uri),
+                PrecomputedAdminLevels(),
+            )
+        ]
     }
+
+
+def listed_results_source(table_uri):
+    results = DuckDbPrecalcQueryService(table_uri=table_uri)
+    return PrecomputedSource(results, ResultsTableCoverage(results))
 
 
 def write_results_table(path, rows):
@@ -273,8 +281,7 @@ class TestPrecomputedCustomAnalysis:
 
     @staticmethod
     def custom_sources(table_uri):
-        results = DuckDbPrecalcQueryService(table_uri=table_uri)
-        return {"custom_aoi": PrecomputedSource(results, ResultsTableCoverage(results))}
+        return {"custom_aoi": [listed_results_source(table_uri)]}
 
     @pytest.mark.asyncio
     async def test_custom_ids_with_precomputed_rows_are_read_from_the_table(
@@ -522,25 +529,17 @@ async def test_admin_areas_below_precomputed_levels_are_computed_on_the_fly(
     precomputed.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "aoi_type, aoi_id",
-    [("admin_subdistrict", "BRA.1.2.3"), ("protected_area", "351784")],
-)
 @pytest.mark.asyncio
-async def test_listed_areas_are_read_from_their_own_table(tmp_path, aoi_type, aoi_id):
+async def test_listed_areas_are_read_from_their_own_table(tmp_path):
     table_uri = write_results_table(
-        tmp_path / "results.parquet", [(aoi_id, "2024-02-02", "high", 2, 3.0)]
+        tmp_path / "results.parquet", [("351784", "2024-02-02", "high", 2, 3.0)]
     )
-    results = DuckDbPrecalcQueryService(table_uri=table_uri)
     analyzer = IntegratedAlertsAnalyzer(
-        precomputed_sources={
-            aoi_type: PrecomputedSource(results, ResultsTableCoverage(results))
-        },
+        precomputed_sources={"protected_area": [listed_results_source(table_uri)]},
         input_uris={"x": "y"},
     )
-    request_type = "admin" if aoi_type == "admin_subdistrict" else aoi_type
     analysis = make_analysis(
-        {"type": request_type, "ids": [aoi_id]},
+        {"type": "protected_area", "ids": ["351784"]},
         start_date="2024-01-01",
         end_date="2024-12-31",
     )
@@ -549,6 +548,54 @@ async def test_listed_areas_are_read_from_their_own_table(tmp_path, aoi_type, ao
         await analyzer.analyze(analysis)
 
     on_the_fly.assert_not_awaited()
-    assert analysis.result["aoi_id"] == [aoi_id]
+    assert analysis.result["aoi_id"] == ["351784"]
     assert analysis.result["area_ha"] == [3.0]
-    assert analysis.result["aoi_type"] == [request_type]
+    assert analysis.result["aoi_type"] == ["protected_area"]
+
+
+@pytest.mark.asyncio
+async def test_ids_an_earlier_table_does_not_cover_are_read_from_the_next(tmp_path):
+    later_table = write_results_table(
+        tmp_path / "later.parquet", [("BRA.1.2.3", "2024-02-02", "high", 2, 3.0)]
+    )
+    sources = admin_sources(tmp_path / "missing.parquet")
+    sources["admin"].append(listed_results_source(later_table))
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources=sources, input_uris={"x": "y"}
+    )
+    analysis = make_analysis(
+        {"type": "admin", "ids": ["BRA.1.2.3"]},
+        start_date="2024-01-01",
+        end_date="2024-12-31",
+    )
+
+    with patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly:
+        await analyzer.analyze(analysis)
+
+    on_the_fly.assert_not_awaited()
+    assert analysis.result["aoi_id"] == ["BRA.1.2.3"]
+    assert analysis.result["aoi_type"] == ["admin"]
+
+
+@pytest.mark.asyncio
+async def test_a_later_table_is_not_queried_once_earlier_ones_cover_every_id(
+    tmp_path,
+):
+    later_coverage = AsyncMock()
+    sources = admin_sources(tmp_path / "admin.parquet")
+    sources["admin"].append(PrecomputedSource(AsyncMock(), later_coverage))
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources=sources, input_uris={"x": "y"}
+    )
+    analysis = make_analysis({"type": "admin", "ids": ["BRA.1"]})
+
+    with (
+        patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly,
+        patch.object(
+            analyzer, "_run_precomputed", AsyncMock(return_value={"aoi_id": []})
+        ),
+    ):
+        await analyzer.analyze(analysis)
+
+    later_coverage.select_precomputed_ids.assert_not_awaited()
+    on_the_fly.assert_not_awaited()

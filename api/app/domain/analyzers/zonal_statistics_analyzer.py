@@ -16,16 +16,17 @@ class ZonalStatisticsAnalyzer(Analyzer):
     """Template for analyzers that serve AOIs from precomputed tables where they
     can, and compute the rest on the fly.
 
-    Each AOI type with a precomputed table has a source, which decides which of the
-    requested ids the table serves. Subclasses supply only the dataset-specific
-    pieces: the ``model``, the precomputed SQL, and the per-AOI computation.
+    Each AOI type with precomputed tables has a list of sources, tried in order:
+    each serves the remaining requested ids its table covers. Subclasses supply
+    only the dataset-specific pieces: the ``model``, the precomputed SQL, and the
+    per-AOI computation.
     """
 
     model: type
 
     def __init__(
         self,
-        precomputed_sources: Dict[str, PrecomputedSource],
+        precomputed_sources: Dict[str, List[PrecomputedSource]],
         compute_engine=None,
         input_uris: Dict[str, str] | None = None,
         otf_timeout_seconds: float = 600,
@@ -44,17 +45,14 @@ class ZonalStatisticsAnalyzer(Analyzer):
 
         analytics_in = self.model(**analysis.metadata)
         aoi = analytics_in.aoi
-        # Admin areas below the precomputed levels are precomputed only when on
-        # a dashboard, so they have a table of their own.
-        deep_admin = aoi.type == "admin" and not aoi.has_precomputed_results()
-        source = self.precomputed_sources.get(
-            "admin_subdistrict" if deep_admin else aoi.type
-        )
         results = []
         otf_ids = aoi.ids
-        if source is not None:
-            precomputed_ids = await source.coverage.select_precomputed_ids(aoi)
-            otf_ids = sorted(set(aoi.ids) - precomputed_ids)
+        for source in self.precomputed_sources.get(aoi.type, []):
+            if not otf_ids:
+                break
+            remaining = aoi.model_copy(update={"ids": otf_ids})
+            precomputed_ids = await source.coverage.select_precomputed_ids(remaining)
+            otf_ids = sorted(set(otf_ids) - precomputed_ids)
             if precomputed_ids:
                 # Sorted so the generated SQL is the same for the same request.
                 results.append(

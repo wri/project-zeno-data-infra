@@ -24,7 +24,7 @@ class PrecomputedAdminLevels(PrecomputedCoverage):
 
 @dataclass(frozen=True)
 class PrecomputedSource:
-    """A precomputed results table that serves one AOI type.
+    """A precomputed results table that serves AOIs of one type.
 
     query_service: runs SQL against the table, which the SQL names `data_source`.
     coverage: decides which requested ids the table can serve.

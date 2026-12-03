@@ -60,12 +60,14 @@ def create_analysis_service_for_tests(
         analyzer=IntegratedAlertsAnalyzer(
             compute_engine=request.app.state.dask_client,
             precomputed_sources={
-                "admin": PrecomputedSource(
-                    DuckDbPrecalcQueryService(
-                        table_uri=INPUT_URIS["admin_results_table_uri"]
-                    ),
-                    PrecomputedAdminLevels(),
-                )
+                "admin": [
+                    PrecomputedSource(
+                        DuckDbPrecalcQueryService(
+                            table_uri=INPUT_URIS["admin_results_table_uri"]
+                        ),
+                        PrecomputedAdminLevels(),
+                    )
+                ]
             },
             input_uris=INPUT_URIS,
         ),

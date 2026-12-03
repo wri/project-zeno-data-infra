@@ -14,7 +14,6 @@ from app.dependencies import (
     get_environment,
 )
 from app.domain.analyzers.integrated_alerts_analyzer import (
-    DASHBOARD_RESULTS_NAMES,
     IntegratedAlertsAnalyzer,
     build_input_uris,
 )
@@ -129,14 +128,34 @@ def create_analysis_service(
         analysis_repository=analysis_repository,
         analyzer=IntegratedAlertsAnalyzer(
             precomputed_sources={
-                "admin": PrecomputedSource(admin_results, PrecomputedAdminLevels()),
-                "custom_aoi": PrecomputedSource(
-                    custom_results, ResultsTableCoverage(custom_results)
-                ),
-                **{
-                    key: listed_results_source(input_uris[f"{key}_results_table_uri"])
-                    for key in DASHBOARD_RESULTS_NAMES
-                },
+                # Levels 0 to 2 cover every area; deeper areas are in their own
+                # table, when on a dashboard.
+                "admin": [
+                    PrecomputedSource(admin_results, PrecomputedAdminLevels()),
+                    listed_results_source(
+                        input_uris["admin_subdistrict_results_table_uri"]
+                    ),
+                ],
+                "custom_aoi": [
+                    PrecomputedSource(
+                        custom_results, ResultsTableCoverage(custom_results)
+                    )
+                ],
+                "protected_area": [
+                    listed_results_source(
+                        input_uris["protected_area_results_table_uri"]
+                    )
+                ],
+                "key_biodiversity_area": [
+                    listed_results_source(
+                        input_uris["key_biodiversity_area_results_table_uri"]
+                    )
+                ],
+                "indigenous_land": [
+                    listed_results_source(
+                        input_uris["indigenous_land_results_table_uri"]
+                    )
+                ],
             },
             aoi_geometry_repository=aoi_geometry_repository,
             compute_engine=request.app.state.dask_client,
