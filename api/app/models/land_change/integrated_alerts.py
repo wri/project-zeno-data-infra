@@ -19,6 +19,9 @@ from ..common.areas_of_interest import (
 )
 from ..common.base import Response, StrictBaseModel
 
+Interval = Literal["day", "week", "month", "total"]
+AlertConfidence = Literal["low", "high", "highest"]
+
 ANALYTICS_NAME = "integrated_alerts"
 POINTS_ANALYTICS_NAME = "integrated_alerts_points"
 POINTS_EXPORT_ANALYTICS_NAME = "integrated_alerts_points_export"
@@ -75,6 +78,22 @@ class IntegratedAlertsAnalyticsIn(AnalyticsIn):
             "natural_lands covers all natural ecosystems; natural_forests "
             "covers natural forests only."
         ),
+    )
+    interval: Interval = Field(
+        default="day",
+        title="Interval",
+        description=(
+            "Time step to sum alert area over: day, calendar week starting on "
+            "Monday, calendar month, or total for the whole date range. Each "
+            "row's alert_date is the first day of its step; total has no "
+            "alert_date."
+        ),
+    )
+    alert_confidence: List[AlertConfidence] = Field(
+        default=["low", "high", "highest"],
+        min_length=1,
+        title="Alert Confidence",
+        description="Only count alerts of these confidence levels.",
     )
 
 
@@ -180,7 +199,7 @@ class IntegratedAlertsPointsFilterIn(AnalyticsIn):
         pattern=DATE_REGEX,
         examples=["2026-10-16"],
     )
-    alert_confidence: Optional[List[Literal["low", "high", "highest"]]] = Field(
+    alert_confidence: Optional[List[AlertConfidence]] = Field(
         default=None,
         title="Alert Confidence",
         description="Only list alerts at these confidence levels. Defaults to all.",

@@ -4,6 +4,7 @@ import pytest
 from mcp_server.analysis_runner import AnalysisRunner
 from mcp_server.analytics_client import (
     AnalysisState,
+    AnalyticsRequestError,
     AreaMatch,
 )
 from mcp_server.server import McpTools, build_server
@@ -18,9 +19,13 @@ OPENAPI_DOCUMENT = {
                     "content": {"application/json": {"schema": {"type": "object"}}}
                 },
             }
-        }
+        },
+        "/v0/land_change/tree_cover_loss/latest": {
+            "get": {"summary": "Latest Tree Cover Loss Data"}
+        },
     }
 }
+LATEST = {"alert_date": "2026-10-12", "version": "v20261014"}
 
 
 class FakeClient:
@@ -40,6 +45,9 @@ class FakeClient:
 
     async def openapi_document(self):
         return OPENAPI_DOCUMENT
+
+    async def latest_data(self, path):
+        return LATEST
 
     async def create_analysis(self, path, payload):
         self.created.append((path, payload))
@@ -143,3 +151,28 @@ async def test_search_areas_returns_payloads_ready_for_analysis():
             "aoi": {"type": "admin", "ids": ["BRA.1"]},
         }
     ]
+
+
+class UnavailableLatestClient(FakeClient):
+    async def latest_data(self, path):
+        raise AnalyticsRequestError("Analytics API returned 503: unavailable")
+
+
+@pytest.mark.asyncio
+async def test_describe_dataset_includes_the_latest_available_data():
+    server = server_with(FakeClient())
+
+    result = await call_tool(server, "describe_dataset", {"dataset": "tree_cover_loss"})
+
+    assert result["structuredContent"]["latest"] == LATEST
+
+
+@pytest.mark.asyncio
+async def test_describe_dataset_still_describes_when_latest_data_is_unavailable():
+    server = server_with(UnavailableLatestClient())
+
+    result = await call_tool(server, "describe_dataset", {"dataset": "tree_cover_loss"})
+
+    assert not result.get("isError")
+    assert "latest" not in result["structuredContent"]
+    assert result["structuredContent"]["name"] == "tree_cover_loss"

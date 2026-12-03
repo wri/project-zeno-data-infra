@@ -108,3 +108,14 @@ async def test_forbidden_search_carries_the_api_detail():
 
     with pytest.raises(AnalyticsRequestError, match="admin account"):
         await client.search_areas("Acre", None, limit=5)
+
+
+@pytest.mark.asyncio
+async def test_latest_data_returns_the_response_data():
+    body = {"data": {"alert_date": "2026-10-12", "version": "v20261014"}}
+    client, requests = client_returning(httpx.Response(200, json=body))
+
+    latest = await client.latest_data("/v0/land_change/x/latest")
+
+    assert requests[0].url.path == "/v0/land_change/x/latest"
+    assert latest == {"alert_date": "2026-10-12", "version": "v20261014"}

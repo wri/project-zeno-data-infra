@@ -52,6 +52,10 @@ class HttpAnalyticsClient:
             )
         return matches
 
+    async def latest_data(self, path: str) -> dict[str, Any]:
+        response = await self.http_client.get(path, headers=self.headers)
+        return self.json_or_raise(response)["data"]
+
     async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
         response = await self.http_client.post(path, json=payload, headers=self.headers)
         return self.json_or_raise(response)["data"]["link"]

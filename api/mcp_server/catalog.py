@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 ANALYSIS_PATH_SUFFIX = "/analytics"
+LATEST_PATH_SUFFIX = "/latest"
 DATASET_FACTS_EXTENSION = "x-dataset"
 
 
@@ -66,6 +67,15 @@ class ApiCatalog:
             path=path,
             request_schema=self.inline_references(schema, set()),
         )
+
+    def latest_path(self, name: str) -> str | None:
+        """The endpoint beside a dataset's analyses that reports its latest
+        available data, if it has one."""
+        analysis_path, _ = self.creation_operations[name]
+        path = analysis_path.removesuffix(ANALYSIS_PATH_SUFFIX) + LATEST_PATH_SUFFIX
+        if "get" in self.openapi_document.get("paths", {}).get(path, {}):
+            return path
+        return None
 
     def find_creation_operations(self) -> dict[str, tuple[str, dict[str, Any]]]:
         operations = {}

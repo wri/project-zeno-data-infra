@@ -175,11 +175,12 @@ def create_analysis_service(
     openapi_extra={
         "x-dataset": {
             "measures": (
-                "Area of forest disturbance alerts combining GLAD-L, GLAD-S2 "
-                "and RADD (ha)"
+                "Area of forest and vegetation disturbance alerts combining "
+                "DIST-ALERT, GLAD-L, GLAD-S2 and RADD (ha). Disturbance, not "
+                "confirmed deforestation or tree cover loss"
             ),
             "time_basis": "daily",
-            "coverage": "2023-present, humid tropical forests",
+            "coverage": "1 December 2023-present, global, 10 m",
         }
     },
 )

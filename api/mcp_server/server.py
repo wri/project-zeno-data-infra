@@ -59,10 +59,16 @@ class McpTools:
             return [asdict(dataset) for dataset in catalog.datasets()]
 
     async def describe_dataset(self, dataset: str, ctx: Context) -> dict[str, Any]:
-        """Describe a dataset, its cautions and the payload schema it accepts."""
+        """Describe a dataset, its cautions, the payload schema it accepts and,
+        when the dataset reports it, its latest available data."""
         with errors_visible_to_model():
-            catalog = await self.catalog(self.caller_client(ctx))
-            return asdict(catalog.describe(dataset))
+            client = self.caller_client(ctx)
+            catalog = await self.catalog(client)
+            description = asdict(catalog.describe(dataset))
+            latest_path = catalog.latest_path(dataset)
+            if latest_path:
+                description.update(await self.latest(client, latest_path))
+            return description
 
     async def run_analysis(
         self, dataset: str, payload: dict[str, Any], ctx: Context
@@ -78,6 +84,14 @@ class McpTools:
         with errors_visible_to_model():
             client = self.caller_client(ctx)
             return asdict(await self.runner.wait(client, link))
+
+    async def latest(self, client: AnalyticsClient, path: str) -> dict[str, Any]:
+        """The latest available data, left out when it cannot be read so the
+        rest of the description still reaches the model."""
+        try:
+            return {"latest": await client.latest_data(path)}
+        except AnalyticsRequestError:
+            return {}
 
     def caller_client(self, ctx: Context) -> AnalyticsClient:
         headers = ctx.headers or {}
