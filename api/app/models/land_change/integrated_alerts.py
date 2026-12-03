@@ -138,17 +138,25 @@ def decode_cursor(value: str) -> PointsCursor:
 
 
 class IntegratedAlertsPointsFilterIn(AnalyticsIn):
-    """The alert points a points request selects: one admin or saved custom
-    area, a date range and confidence and land filters."""
+    """The alert points a points request selects: one admin, saved custom,
+    protected, key biodiversity or indigenous area, a date range and
+    confidence and land filters."""
 
     aoi: Annotated[
-        Union[AdminAreaOfInterest, SavedCustomAreaOfInterest],
+        Union[
+            AdminAreaOfInterest,
+            SavedCustomAreaOfInterest,
+            ProtectedAreaOfInterest,
+            KeyBiodiversityAreaOfInterest,
+            IndigenousAreaOfInterest,
+        ],
         Field(discriminator="type"),
     ] = Field(
         ...,
         title="AOI",
         description=(
-            "Admin area or saved custom area to list alerts in, as for the other "
+            "Admin, saved custom, protected, key biodiversity or indigenous area "
+            "to list alerts in, as for the other "
             f"analytics endpoints, {POINTS_MAX_AOIS} per request: one id in `ids`."
         ),
     )

@@ -176,12 +176,16 @@ def fill_gadm_names(features: pd.DataFrame, fills: pd.DataFrame) -> pd.DataFrame
     return filled
 
 
+# A GADM GID's revision suffix, as in BRA.1.12_1.
+GADM_REVISION_SUFFIX = r"_\d+$"
+
+
 def gadm_ids(attributes: pd.DataFrame) -> pd.Series:
     """Each row's GID at its own admin level, without the revision suffix
     (BRA.1.12_1 -> BRA.1.12) to match the API's admin ids. GADM's placeholder
     GID "NA" can't be requested, so those rows get no id."""
     own_gid = own_level_values(attributes, attributes.adm_level, "gid")
-    ids = own_gid.str.replace(r"_\d+$", "", regex=True)
+    ids = own_gid.str.replace(GADM_REVISION_SUFFIX, "", regex=True)
     return ids.where(ids != "NA")
 
 

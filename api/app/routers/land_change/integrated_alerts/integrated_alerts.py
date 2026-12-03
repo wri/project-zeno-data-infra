@@ -102,6 +102,12 @@ def get_latest_integrated_alerts_version() -> str:
     return response["Body"].read().decode("utf-8").strip()
 
 
+def listed_results_source(table_uri: str) -> PrecomputedSource:
+    """Serve the listed areas that have rows in the results table."""
+    results = DuckDbPrecalcQueryService(table_uri=table_uri)
+    return PrecomputedSource(results, ResultsTableCoverage(results))
+
+
 def create_analysis_service(
     request: Request,
     analysis_repository: AnalysisRepository = Depends(get_analysis_repository),
@@ -122,10 +128,34 @@ def create_analysis_service(
         analysis_repository=analysis_repository,
         analyzer=IntegratedAlertsAnalyzer(
             precomputed_sources={
-                "admin": PrecomputedSource(admin_results, PrecomputedAdminLevels()),
-                "custom_aoi": PrecomputedSource(
-                    custom_results, ResultsTableCoverage(custom_results)
-                ),
+                # Levels 0 to 2 cover every area; deeper areas are in their own
+                # table, when on a dashboard.
+                "admin": [
+                    PrecomputedSource(admin_results, PrecomputedAdminLevels()),
+                    listed_results_source(
+                        input_uris["admin_subdistrict_results_table_uri"]
+                    ),
+                ],
+                "custom_aoi": [
+                    PrecomputedSource(
+                        custom_results, ResultsTableCoverage(custom_results)
+                    )
+                ],
+                "protected_area": [
+                    listed_results_source(
+                        input_uris["protected_area_results_table_uri"]
+                    )
+                ],
+                "key_biodiversity_area": [
+                    listed_results_source(
+                        input_uris["key_biodiversity_area_results_table_uri"]
+                    )
+                ],
+                "indigenous_land": [
+                    listed_results_source(
+                        input_uris["indigenous_land_results_table_uri"]
+                    )
+                ],
             },
             aoi_geometry_repository=aoi_geometry_repository,
             compute_engine=request.app.state.dask_client,

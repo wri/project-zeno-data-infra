@@ -4,6 +4,7 @@ from typing import Optional
 import httpx
 
 ZENO_API_URL = "https://api.globalnaturewatch.org"
+ZENO_SUPERUSER_KEY_SECRET_ID = "project-zeno/superuser-key"
 
 
 @dataclass
@@ -18,6 +19,15 @@ class Subscription:
     aoi_type: str  # "admin", "protected_area", "key_biodiversity_area", ...
     aoi_id: str  # e.g. "BRA.16" for an admin AOI
     dataset: str  # "integrated_alerts"
+
+
+@dataclass(frozen=True)
+class DashboardArea:
+    """The area of a dashboard that shows integrated alerts, as returned by the
+    project-zeno API."""
+
+    aoi_type: str  # "admin", "protected_area", "key_biodiversity_area", ...
+    aoi_id: str  # e.g. "BRA.16_1" for an admin AOI
 
 
 class ZenoApiClient:
@@ -52,6 +62,23 @@ class ZenoApiClient:
                 aoi_type=item["aoi_type"],
                 aoi_id=item["aoi_id"],
                 dataset=item["dataset"],
+            )
+            for item in response.json()
+        ]
+
+    def list_dashboard_areas(self) -> list[DashboardArea]:
+        """List the areas of every dashboard that shows integrated alerts, which
+        are the dashboards eligible for email subscriptions."""
+        response = self.http_client.get(
+            f"{self.base_url}/api/admin/dashboards",
+            params={"eligible_for_subscription": "true"},
+            headers=self.headers,
+        )
+        response.raise_for_status()
+        return [
+            DashboardArea(
+                aoi_type=item["aoi_type"],
+                aoi_id=item["aoi_id"],
             )
             for item in response.json()
         ]

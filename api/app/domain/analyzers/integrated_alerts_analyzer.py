@@ -37,6 +37,16 @@ INPUT_URIS = {
 }
 
 
+# Results files the weekly pipeline computes only for the areas on dashboards,
+# by name. The pipeline writes them under the same names.
+DASHBOARD_RESULTS_NAMES = (
+    "admin_subdistrict",
+    "protected_area",
+    "key_biodiversity_area",
+    "indigenous_land",
+)
+
+
 def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
     """Resolve the full input-URI set for a given data version.
 
@@ -57,6 +67,13 @@ def build_input_uris(version: str, environment: Environment) -> Dict[str, str]:
             f"s3://lcl-analytics/zonal-statistics/integrated-alerts/{version}/"
             "custom-integrated-alerts.parquet"
         ),
+        **{
+            f"{name}_results_table_uri": (
+                f"s3://lcl-analytics/zonal-statistics/integrated-alerts/{version}/"
+                f"{name}-integrated-alerts.parquet"
+            )
+            for name in DASHBOARD_RESULTS_NAMES
+        },
     }
     return {**resolve_uris(INPUT_URIS, environment), **versioned}
 
