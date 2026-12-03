@@ -1,3 +1,4 @@
+import asyncio
 from functools import partial
 from typing import Dict, Optional, Sequence
 
@@ -102,8 +103,11 @@ class IntegratedAlertsAnalyzer(ZonalStatisticsAnalyzer):
     async def analyze(self, analysis: Analysis) -> None:
         await super().analyze(analysis)
         analytics_in = self.model(**analysis.metadata)
-        analysis.result = summarize_alerts(
-            analysis.result, analytics_in.interval, analytics_in.alert_confidence
+        analysis.result = await asyncio.to_thread(
+            summarize_alerts,
+            analysis.result,
+            analytics_in.interval,
+            analytics_in.alert_confidence,
         )
 
     def build_precomputed_query(self, analytics_in, aoi_ids) -> str:
