@@ -112,7 +112,7 @@ def email_week(
         # One read per type, as ids are only unique within a type.
         areas = {
             aoi_type: read_alert_areas_task(
-                [stages.alert_results_uri(version, aoi_type)],
+                stages.alert_results_uris(version, aoi_type),
                 aoi_ids,
                 start_date,
                 end_date,

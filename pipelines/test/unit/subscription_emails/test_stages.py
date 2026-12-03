@@ -91,18 +91,24 @@ def test_email_subscriptions_keeps_integrated_alerts_on_areas_with_results():
     )
 
 
-def test_email_subscriptions_gives_admin_areas_below_district_their_own_type():
-    (handled,), _ = stages.email_subscriptions(
-        [_subscription("a@x.org", "d1", "BRA.16.137.1_1")]
-    )
+def test_admin_alerts_are_read_from_both_admin_results_files():
+    assert stages.alert_results_uris("v20261108", "admin") == [
+        f"{stages.INTEGRATED_ALERTS_PREFIX}/v20261108/admin-integrated-alerts.parquet",
+        f"{stages.INTEGRATED_ALERTS_PREFIX}/v20261108/"
+        "admin_subdistrict-integrated-alerts.parquet",
+    ]
 
-    assert (handled.aoi_type, handled.aoi_id) == ("admin_subdistrict", "BRA.16.137.1")
 
+@pytest.mark.parametrize(
+    "missing_file, aoi_types",
+    [("custom-", {"custom"}), ("admin_subdistrict-", {"admin"})],
+)
+def test_aoi_types_with_a_results_file_missing_from_the_version_are_listed(
+    monkeypatch, missing_file, aoi_types
+):
+    monkeypatch.setattr(stages, "s3_uri_exists", lambda uri: missing_file not in uri)
 
-def test_aoi_types_without_results_in_the_version_are_listed(monkeypatch):
-    monkeypatch.setattr(stages, "s3_uri_exists", lambda uri: "custom" not in uri)
-
-    assert stages.list_aoi_types_without_results("v20261108") == {"custom"}
+    assert stages.list_aoi_types_without_results("v20261108") == aoi_types
 
 
 def test_dashboards_already_sent_this_week_are_left_out():
@@ -196,8 +202,8 @@ def test_names_are_read_from_each_types_own_source(monkeypatch):
         stages,
         "EMAIL_AOI_TYPES",
         {
-            "admin": names_of,
-            "custom": lambda ids: {},
+            "admin": stages.EmailAoiType(("admin",), names_of),
+            "custom": stages.EmailAoiType(("custom",), lambda ids: {}),
         },
     )
 
@@ -223,13 +229,19 @@ def test_email_subscriptions_leaves_revision_suffix_out_of_admin_aoi_ids():
     subscriptions = [
         _subscription("a@x.org", "d1", "BRA.22.10_2"),
         _subscription("a@x.org", "d2", "BRA"),
+        _subscription("a@x.org", "d4", "BRA.16.137.1_1"),
         # Not an admin AOI, so kept as is.
         _subscription("a@x.org", "d3", "my_area_2", aoi_type="custom"),
     ]
 
     handled, _ = stages.email_subscriptions(subscriptions)
 
-    assert [s.aoi_id for s in handled] == ["BRA.22.10", "BRA", "my_area_2"]
+    assert [(s.aoi_type, s.aoi_id) for s in handled] == [
+        ("admin", "BRA.22.10"),
+        ("admin", "BRA"),
+        ("admin", "BRA.16.137.1"),
+        ("custom", "my_area_2"),
+    ]
 
 
 def test_summarize_alert_areas_splits_natural_lands_and_forest():

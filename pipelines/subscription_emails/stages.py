@@ -1,7 +1,8 @@
 import hashlib
 import json
+import re
 from collections import defaultdict
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Callable, Optional
@@ -14,12 +15,10 @@ from pyarrow import fs as pafs
 from pyiceberg.catalog import load_catalog
 from pyiceberg.expressions import In
 
+from pipelines.aois.gadm import GADM_REVISION_SUFFIX
 from pipelines.aois.sources import aoi_geoparquet_uri_by_name
 from pipelines.globals import ANALYTICS_BUCKET, GADM_AOIS_URI
-from pipelines.integrated_alerts.results_files import (
-    results_file_name,
-    select_admin_type,
-)
+from pipelines.integrated_alerts.results_files import results_file_name
 from pipelines.utils import parse_s3_uri, s3_uri_exists
 from pipelines.zeno_api import Subscription
 
@@ -160,15 +159,19 @@ def email_subscriptions(
     subscriptions: list[Subscription],
 ) -> tuple[list[Subscription], list[Subscription]]:
     """Split subscriptions into those the email handles (integrated alerts on
-    areas with results) and the rest. Each handled subscription's aoi_type and
-    aoi_id become those of the results file holding its area."""
+    the AOI types it covers) and the rest. The handled admin subscriptions'
+    aoi_ids leave out the GADM GID's revision suffix (BRA.22.10_2 -> BRA.22.10),
+    to match the results and the AOI names."""
     handled, skipped = [], []
     for subscription in subscriptions:
-        aoi_type, aoi_id = subscription.aoi_type, subscription.aoi_id
-        if aoi_type == "admin":
-            aoi_type, aoi_id = select_admin_type(aoi_id)
-        if subscription.dataset == "integrated_alerts" and aoi_type in EMAIL_AOI_TYPES:
-            handled.append(replace(subscription, aoi_type=aoi_type, aoi_id=aoi_id))
+        if (
+            subscription.dataset == "integrated_alerts"
+            and subscription.aoi_type in EMAIL_AOI_TYPES
+        ):
+            if subscription.aoi_type == "admin":
+                aoi_id = re.sub(GADM_REVISION_SUFFIX, "", subscription.aoi_id)
+                subscription = replace(subscription, aoi_id=aoi_id)
+            handled.append(subscription)
         else:
             skipped.append(subscription)
     return handled, skipped
@@ -192,17 +195,22 @@ def group_aoi_types_by_email(
     return {email: sorted(types) for email, types in aoi_types_by_email.items()}
 
 
-def alert_results_uri(version: str, aoi_type: str) -> str:
-    return f"{INTEGRATED_ALERTS_PREFIX}/{version}/{results_file_name(aoi_type)}"
+def alert_results_uris(version: str, aoi_type: str) -> list[str]:
+    """List the uris of the version's results files holding an AOI type's
+    alerts."""
+    return [
+        f"{INTEGRATED_ALERTS_PREFIX}/{version}/{results_file_name(results_name)}"
+        for results_name in EMAIL_AOI_TYPES[aoi_type].results_names
+    ]
 
 
 def list_aoi_types_without_results(version: str) -> set[str]:
-    """List the AOI types whose results file is missing from the version, e.g.
-    when that type's zonal statistics failed in the weekly update."""
+    """List the AOI types with a results file missing from the version, e.g.
+    when that file's zonal statistics failed in the weekly update."""
     return {
         aoi_type
         for aoi_type in EMAIL_AOI_TYPES
-        if not s3_uri_exists(alert_results_uri(version, aoi_type))
+        if not all(map(s3_uri_exists, alert_results_uris(version, aoi_type)))
     }
 
 
@@ -283,14 +291,33 @@ def read_custom_aoi_names(aoi_ids: list[str]) -> dict[str, str]:
     return dict(zip(rows.column("aoi_id").to_pylist(), rows.column("name").to_pylist()))
 
 
-# Each AOI type the email covers, by results name, with its names' reader.
-EMAIL_AOI_TYPES: dict[str, Callable[[list[str]], dict[str, str]]] = {
-    "admin": read_admin_aoi_names,
-    "admin_subdistrict": read_admin_aoi_names,
-    "custom": read_custom_aoi_names,
-    "protected_area": partial(read_dataset_aoi_names, "wdpa", "name"),
-    "key_biodiversity_area": partial(read_dataset_aoi_names, "kba", "natname"),
-    "indigenous_land": partial(read_dataset_aoi_names, "landmark", "name"),
+@dataclass(frozen=True)
+class EmailAoiType:
+    """Where the email reads one AOI type's alert areas and names.
+
+    results_names: the results files holding its alerts, in each version's
+        folder. They share one schema, and an id is in one file at most.
+    read_names: reads the display names of its aoi_ids.
+    """
+
+    results_names: tuple[str, ...]
+    read_names: Callable[[list[str]], dict[str, str]]
+
+
+# The AOI types the email covers. GADM areas below district are in a results
+# file of their own.
+EMAIL_AOI_TYPES = {
+    "admin": EmailAoiType(("admin", "admin_subdistrict"), read_admin_aoi_names),
+    "custom": EmailAoiType(("custom",), read_custom_aoi_names),
+    "protected_area": EmailAoiType(
+        ("protected_area",), partial(read_dataset_aoi_names, "wdpa", "name")
+    ),
+    "key_biodiversity_area": EmailAoiType(
+        ("key_biodiversity_area",), partial(read_dataset_aoi_names, "kba", "natname")
+    ),
+    "indigenous_land": EmailAoiType(
+        ("indigenous_land",), partial(read_dataset_aoi_names, "landmark", "name")
+    ),
 }
 
 
@@ -298,7 +325,7 @@ def read_names(aoi_ids_by_type: dict[str, list[str]]) -> dict[str, dict[str, str
     """Read the display names of these AOIs by type, each from its type's name
     source. Ids are only unique within a type."""
     return {
-        aoi_type: EMAIL_AOI_TYPES[aoi_type](aoi_ids)
+        aoi_type: EMAIL_AOI_TYPES[aoi_type].read_names(aoi_ids)
         for aoi_type, aoi_ids in aoi_ids_by_type.items()
     }
 

@@ -1,22 +1,8 @@
-import pytest
-
 from pipelines.integrated_alerts.results_files import (
     results_file_name,
-    select_admin_type,
     select_dashboard_aoi_sources,
 )
 from pipelines.zeno_api import DashboardArea
-
-
-@pytest.mark.parametrize(
-    "gadm_id, expected",
-    [
-        ("BRA.16_1", ("admin", "BRA.16")),
-        ("BRA.16.137.1_1", ("admin_subdistrict", "BRA.16.137.1")),
-    ],
-)
-def test_admin_areas_below_district_have_a_results_file_of_their_own(gadm_id, expected):
-    assert select_admin_type(gadm_id) == expected
 
 
 def test_results_file_name_follows_the_results_name():
