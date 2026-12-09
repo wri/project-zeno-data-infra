@@ -54,10 +54,10 @@ WEEK_END_WEEKDAY = 1  # Tuesday
 MIN_DAYS_AFTER_WEEK = 4
 # The last week emailed, the weeks whose emails some subscribers were skipped
 # for, and a marker for each email sent, live here.
-SUBSCRIPTION_EMAILS_PREFIX = f"{INTEGRATED_ALERTS_PREFIX}/subscription-emails"
-LAST_SENT_WEEK_URI = f"{SUBSCRIPTION_EMAILS_PREFIX}/last_sent_week_end"
-SKIPPED_WEEKS_URI = f"{SUBSCRIPTION_EMAILS_PREFIX}/skipped_weeks"
-SENT_MARKERS_PREFIX = f"{SUBSCRIPTION_EMAILS_PREFIX}/sent"
+INTEGRATED_ALERTS_EMAILS_PREFIX = f"{INTEGRATED_ALERTS_PREFIX}/subscription-emails"
+LAST_SENT_WEEK_URI = f"{INTEGRATED_ALERTS_EMAILS_PREFIX}/last_sent_week_end"
+SKIPPED_WEEKS_URI = f"{INTEGRATED_ALERTS_EMAILS_PREFIX}/skipped_weeks"
+SENT_MARKERS_PREFIX = f"{INTEGRATED_ALERTS_EMAILS_PREFIX}/sent"
 # A week's sent markers are only needed while the week is being sent, so they're
 # deleted once the week ended this many days ago (keeping them a while for
 # debugging).

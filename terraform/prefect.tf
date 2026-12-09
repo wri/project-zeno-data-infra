@@ -170,7 +170,7 @@ resource "prefect_deployment" "gnw_zonal_stats_update" {
         title   = "Flow Name"
         type    = "string"
         default = "dist_update"
-        enum    = ["dist_update", "tcl_update", "integrated_alerts_update", "land_ghg_inventory_update", "land_ghg_inventory_vegetation_update", "land_ghg_inventory_agriculture_update", "land_ghg_inventory_mineral_soil_update", "land_ghg_inventory_organic_soil_update", "wur_update", "subscription_emails", "viirs_fire_alerts_update"]
+        enum    = ["dist_update", "tcl_update", "integrated_alerts_update", "land_ghg_inventory_update", "land_ghg_inventory_vegetation_update", "land_ghg_inventory_agriculture_update", "land_ghg_inventory_mineral_soil_update", "land_ghg_inventory_organic_soil_update", "wur_update", "integrated_alerts_emails", "viirs_fire_alerts_update", "viirs_fire_alerts_emails"]
       }
       content_date = {
         title       = "Content date"
@@ -180,13 +180,13 @@ resource "prefect_deployment" "gnw_zonal_stats_update" {
       }
       send_emails = {
         title       = "Send emails"
-        description = "For integrated_alerts_update and subscription_emails only: if true, send the week's subscription emails (subscription_emails otherwise only logs them)."
+        description = "For integrated_alerts_update, integrated_alerts_emails, viirs_fire_alerts_update and viirs_fire_alerts_emails only: if true, send the subscription emails (integrated_alerts_emails and viirs_fire_alerts_emails otherwise only log them)."
         type        = "boolean"
         default     = false
       }
       test_recipient = {
         title       = "Test recipient"
-        description = "For subscription_emails only: send every email to this address instead of the subscriber's."
+        description = "For integrated_alerts_emails and viirs_fire_alerts_emails only: send every email to this address instead of the subscriber's."
         anyOf       = [{ type = "string" }, { type = "null" }]
         default     = null
       }
@@ -195,14 +195,16 @@ resource "prefect_deployment" "gnw_zonal_stats_update" {
 }
 
 
-# FIRMS refreshes its 7-day file several times a day
+# FIRMS refreshes its 7-day file several times a day. Each run also sends the
+# Fires subscription emails of the alerts it appended.
 resource "prefect_deployment_schedule" "viirs_fire_alerts_daily" {
   deployment_id = prefect_deployment.gnw_zonal_stats_update.id
   active        = terraform.workspace == "default"
   cron          = "0 6 * * *"
   timezone      = "UTC"
   parameters = jsonencode({
-    flow_name = "viirs_fire_alerts_update"
+    flow_name   = "viirs_fire_alerts_update"
+    send_emails = true
   })
 }
 
@@ -216,7 +218,7 @@ resource "prefect_deployment_schedule" "subscription_emails_daily" {
   cron          = "0 6 * * *"
   timezone      = "America/Los_Angeles"
   parameters = jsonencode({
-    flow_name   = "subscription_emails"
+    flow_name   = "integrated_alerts_emails"
     send_emails = true
   })
 }

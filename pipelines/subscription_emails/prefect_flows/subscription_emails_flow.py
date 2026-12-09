@@ -153,7 +153,7 @@ def email_week(
 
 
 @flow(
-    name="Subscription emails",
+    name="Integrated alerts emails",
     log_prints=True,
     # Safe to retry: emails already sent are recorded and skipped.
     retries=2,
