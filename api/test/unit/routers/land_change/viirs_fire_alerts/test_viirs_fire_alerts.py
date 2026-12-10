@@ -213,6 +213,30 @@ def test_analytics_request_starting_on_the_first_date_is_accepted(api):
     assert response.status_code == 202
 
 
+# Dates the pattern allows but the calendar doesn't were a 500 from the
+# router's start date check.
+def test_analytics_request_with_a_date_not_on_the_calendar_gets_422(api):
+    stop_before_analysis()
+
+    response = post_analytics(
+        api, request(start_date="2026-02-30", end_date="2026-03-01")
+    )
+
+    assert response.status_code == 422
+    assert "2026-02-30 is not a valid calendar date" in response.text
+
+
+def test_analytics_request_ending_before_it_starts_gets_422(api):
+    stop_before_analysis()
+
+    response = post_analytics(
+        api, request(start_date="2026-08-11", end_date="2026-08-01")
+    )
+
+    assert response.status_code == 422
+    assert "end_date must be on or after start_date" in response.text
+
+
 # 7. AC: POST gets a job link, and GET on it returns counts per day and
 # confidence: high only without alert_confidence.
 def test_analytics_post_then_get_returns_high_confidence_counts(api):

@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Dict
 
 import boto3
@@ -28,6 +27,7 @@ from app.models.land_change.viirs_fire_alerts import (
     ViirsFireAlertsAnalyticsResponse,
     ViirsFireAlertsLatest,
     ViirsFireAlertsLatestResponse,
+    parse_date,
 )
 from app.routers.common_analytics import create_analysis, get_analysis
 from app.use_cases.analysis.analysis_service import AnalysisService
@@ -112,12 +112,6 @@ def create_analysis_service(
         ),
         event=ANALYTICS_NAME,
     )
-
-
-def parse_date(value: str):
-    # strptime, not date.fromisoformat: the request pattern allows unpadded
-    # months and days (2026-8-1), which fromisoformat rejects.
-    return datetime.strptime(value, "%Y-%m-%d").date()
 
 
 def reject_start_before_the_data(

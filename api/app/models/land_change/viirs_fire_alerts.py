@@ -1,6 +1,7 @@
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
-from pydantic import Field, PrivateAttr, field_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import AdminAreaOfInterest
@@ -14,6 +15,12 @@ DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
 ONLY_ADMIN_AREAS = (
     "VIIRS fire alerts support only admin areas (GADM levels 0 to 2) for now."
 )
+
+
+def parse_date(value: str) -> date:
+    # strptime, not date.fromisoformat: DATE_REGEX allows unpadded months and
+    # days (2026-8-1), which fromisoformat rejects.
+    return datetime.strptime(value, "%Y-%m-%d").date()
 
 
 class ViirsAdminAoi(AdminAreaOfInterest):
@@ -57,6 +64,24 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         if isinstance(aoi, dict) and aoi.get("type", "admin") != "admin":
             raise ValueError(ONLY_ADMIN_AREAS)
         return aoi
+
+    @field_validator("start_date", "end_date", mode="after")
+    @classmethod
+    def is_a_calendar_date(cls, value: str) -> str:
+        # DATE_REGEX checks the shape only, so 2026-02-30 gets this far. Without
+        # this check it would fail later: in the router (a 500) or in DuckDB
+        # (a failed analysis).
+        try:
+            parse_date(value)
+        except ValueError:
+            raise ValueError(f"{value} is not a valid calendar date") from None
+        return value
+
+    @model_validator(mode="after")
+    def end_date_not_before_start_date(self) -> "ViirsFireAlertsAnalyticsIn":
+        if parse_date(self.end_date) < parse_date(self.start_date):
+            raise ValueError("end_date must be on or after start_date")
+        return self
 
 
 class ViirsFireAlertsAnalytics(StrictBaseModel):

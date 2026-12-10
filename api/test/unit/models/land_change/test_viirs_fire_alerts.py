@@ -85,6 +85,33 @@ class TestViirsFireAlertsAnalyticsIn:
         with pytest.raises(ValidationError):
             make_request(start_date="2026-13-01")
 
+    @pytest.mark.parametrize("field", ["start_date", "end_date"])
+    @pytest.mark.parametrize("value", ["2026-02-30", "2026-04-31", "2025-02-29"])
+    def test_rejects_a_date_not_on_the_calendar(self, field, value):
+        # The pattern allows these; the calendar doesn't.
+        dates = {"start_date": "2025-01-01", "end_date": "2026-12-31", field: value}
+        with pytest.raises(ValidationError) as error:
+            make_request(**dates)
+
+        assert f"{value} is not a valid calendar date" in str(error.value)
+
+    def test_accepts_a_leap_day(self):
+        assert make_request(end_date="2028-02-29").end_date == "2028-02-29"
+
+    def test_accepts_unpadded_months_and_days(self):
+        assert make_request(start_date="2026-8-1").start_date == "2026-8-1"
+
+    def test_rejects_an_end_date_before_the_start_date(self):
+        with pytest.raises(ValidationError) as error:
+            make_request(start_date="2026-08-11", end_date="2026-08-01")
+
+        assert "end_date must be on or after start_date" in str(error.value)
+
+    def test_accepts_a_one_day_range(self):
+        analytics_in = make_request(start_date="2026-08-10", end_date="2026-08-10")
+
+        assert analytics_in.start_date == analytics_in.end_date
+
     # Not here: "start date before the first date in the data". The model can't
     # know that date; it comes from the results table, so test it in the router.
 
