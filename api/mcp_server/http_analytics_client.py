@@ -1,5 +1,5 @@
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -7,8 +7,6 @@ from mcp_server.analytics_client import (
     AnalysisState,
     AnalyticsRequestError,
     AreaMatch,
-    Subregion,
-    SubregionList,
 )
 
 
@@ -49,8 +47,7 @@ class HttpAnalyticsClient:
                 AreaMatch(
                     name=match["name"],
                     display_name=match["display_name"],
-                    aoi=aoi_of(match["aoi_type"], match["aoi_id"]),
-                    bbox=match.get("bbox"),
+                    aoi={"type": match["aoi_type"], "ids": [match["aoi_id"]]},
                 )
             )
         return matches
@@ -62,43 +59,6 @@ class HttpAnalyticsClient:
     async def create_analysis(self, path: str, payload: dict[str, Any]) -> str:
         response = await self.http_client.post(path, json=payload, headers=self.headers)
         return self.json_or_raise(response)["data"]["link"]
-
-    async def subregions(
-        self,
-        aoi: dict[str, Any],
-        area_type: str,
-        level: int | None,
-        limit: int,
-    ) -> SubregionList:
-        parent_type = quote(aoi["type"], safe="")
-        parent_id = quote(path_id_of(aoi), safe="")
-        params: dict[str, Any] = {"type": area_type, "limit": limit}
-        if level is not None:
-            params["level"] = level
-        response = await self.http_client.get(
-            f"/v0/aois/{parent_type}/{parent_id}/subregions",
-            params=params,
-            headers=self.headers,
-        )
-        body = self.json_or_raise(response)
-        areas = []
-        for area in body["data"]:
-            aoi_of_area = aoi_of(area["aoi_type"], area["aoi_id"])
-            areas.append(Subregion(name=area["name"], aoi=aoi_of_area))
-        return SubregionList(total=body["total"], areas=areas)
-
-    def geometry_link(self, aoi: dict[str, Any]) -> str:
-        area_type = quote(aoi["type"], safe="")
-        area_id = quote(path_id_of(aoi), safe="")
-        scheme = self.http_client.base_url.scheme
-        return f"{scheme}://{self.host}/v0/aois/{area_type}/{area_id}"
-
-    async def data_catalog(self, dataset: str | None) -> dict[str, Any]:
-        path = "/v0/stac"
-        if dataset is not None:
-            path = f"{path}/collections/{quote(dataset, safe='')}"
-        response = await self.http_client.get(path, headers=self.headers)
-        return self.json_or_raise(response)
 
     async def get_analysis(self, link: str) -> AnalysisState:
         parts = urlsplit(link)
@@ -134,17 +94,3 @@ class HttpAnalyticsClients:
         self, authorization: str | None, host: str | None
     ) -> HttpAnalyticsClient:
         return HttpAnalyticsClient(self.http_client, authorization, host)
-
-
-def aoi_of(aoi_type: str, aoi_id: str) -> dict[str, Any]:
-    """The aoi for an area the API lists. The whole world carries no ids."""
-    if aoi_type == "global":
-        return {"type": "global"}
-    return {"type": aoi_type, "ids": [aoi_id]}
-
-
-def path_id_of(aoi: dict[str, Any]) -> str:
-    """The id an aoi goes by in area paths. The whole world's is global."""
-    if aoi["type"] == "global":
-        return "global"
-    return aoi["ids"][0]

@@ -64,14 +64,13 @@ class ZarrDatasetRepository:
             return self._clip_xarr_to_geometry(xarr, geometry)
         return xarr
 
-    @staticmethod
-    def open_kwargs() -> dict:
-        """The arguments to xarray.open_zarr that open an input's band_data."""
-        return {"group": "otf", "storage_options": {"requester_pays": True}}
-
     def open_source(self, dataset):
         uri = self.resolve_zarr_uri(dataset, self.environment)
-        return xr.open_zarr(uri, **self.open_kwargs()).band_data
+        return xr.open_zarr(
+            uri,
+            group="otf",
+            storage_options={"requester_pays": True},
+        ).band_data
 
     def translate(self, dataset, value):
         """

@@ -36,7 +36,6 @@ dependencies = [
     "async-lru>=2.4.0",
     "s2sphere>=0.2.5",
     "mcp>=2.3.0",
-    "pystac>=1.16.1",
 ]
 
 [tool.isort]

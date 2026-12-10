@@ -85,7 +85,6 @@ async def test_search_forwards_the_callers_authorization():
                 "aoi_id": "BRA.1",
                 "name": "Acre",
                 "display_name": "Acre, Brazil",
-                "bbox": [-74.0, -11.1, -66.6, -7.1],
             }
         ]
     }
@@ -99,7 +98,6 @@ async def test_search_forwards_the_callers_authorization():
     assert requests[0].url.params.get_list("type") == ["admin"]
     assert requests[0].url.params["q"] == "Acre"
     assert matches[0].aoi == {"type": "admin", "ids": ["BRA.1"]}
-    assert matches[0].bbox == [-74.0, -11.1, -66.6, -7.1]
 
 
 @pytest.mark.asyncio
@@ -110,80 +108,6 @@ async def test_forbidden_search_carries_the_api_detail():
 
     with pytest.raises(AnalyticsRequestError, match="admin account"):
         await client.search_areas("Acre", None, limit=5)
-
-
-@pytest.mark.asyncio
-async def test_subregions_are_returned_as_areas_ready_for_analysis():
-    body = {
-        "total": 34,
-        "data": [{"aoi_type": "admin", "aoi_id": "IDN.24", "name": "Papua"}],
-    }
-    client, requests = client_returning(httpx.Response(200, json=body))
-
-    subregions = await client.subregions(
-        {"type": "admin", "ids": ["IDN"]}, "admin", level=1, limit=1
-    )
-
-    assert requests[0].url.path == "/v0/aois/admin/IDN/subregions"
-    assert requests[0].url.params["level"] == "1"
-    assert subregions.total == 34
-    assert subregions.areas[0].aoi == {"type": "admin", "ids": ["IDN.24"]}
-    assert subregions.areas[0].name == "Papua"
-
-
-@pytest.mark.asyncio
-async def test_the_world_is_a_global_area_without_ids():
-    body = {
-        "data": [
-            {
-                "aoi_type": "global",
-                "aoi_id": "global",
-                "name": "Global",
-                "display_name": "Global",
-            }
-        ]
-    }
-    client, _ = client_returning(httpx.Response(200, json=body))
-
-    (match,) = await client.search_areas("world", None, limit=1)
-
-    assert match.aoi == {"type": "global"}
-
-
-@pytest.mark.asyncio
-async def test_subregions_of_the_world_are_asked_of_its_path():
-    body = {
-        "total": 1,
-        "data": [{"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil"}],
-    }
-    client, requests = client_returning(httpx.Response(200, json=body))
-
-    await client.subregions({"type": "global"}, "admin", level=None, limit=10)
-
-    assert requests[0].url.path == "/v0/aois/global/global/subregions"
-
-
-@pytest.mark.asyncio
-async def test_the_data_catalog_is_its_root_or_a_dataset_collection():
-    client, requests = client_returning(httpx.Response(200, json={}))
-
-    await client.data_catalog(None)
-    await client.data_catalog("tree_cover_loss")
-
-    paths = [request.url.path for request in requests]
-    assert paths == ["/v0/stac", "/v0/stac/collections/tree_cover_loss"]
-
-
-def test_geometry_links_are_on_the_callers_host():
-    client, _ = client_returning(
-        httpx.Response(200, json={}), host="analytics.example.org"
-    )
-
-    admin = client.geometry_link({"type": "admin", "ids": ["PER.26.3.2"]})
-    world = client.geometry_link({"type": "global"})
-
-    assert admin == "http://analytics.example.org/v0/aois/admin/PER.26.3.2"
-    assert world == "http://analytics.example.org/v0/aois/global/global"
 
 
 @pytest.mark.asyncio

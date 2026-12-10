@@ -88,15 +88,7 @@ def create_analysis_service(
             "time_basis": "single snapshot",
             "coverage": "2000",
             "baseline": "Tree cover in 2000 at the chosen canopy cover",
-        },
-        "x-map-layers": [
-            {
-                "name": "tree_cover",
-                "title": "Tree cover (2000)",
-                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_density_2000/v1.8/tcd_{canopy_cover}/{z}/{x}/{y}.png",  # noqa: E501
-                "parameters": {"canopy_cover": "the payload's canopy_cover"},
-            }
-        ],
+        }
     },
 )
 async def create(

@@ -53,14 +53,7 @@ def get_deforestation_request(
                 "Questions about deforestation that don't name a forest; use "
                 "tree_cover_loss for forest or tree cover loss"
             ),
-        },
-        "x-map-layers": [
-            {
-                "name": "tree_cover_loss",
-                "title": "Tree cover loss",
-                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_loss/v1.13/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold=30&render_type=true_color",  # noqa: E501
-            }
-        ],
+        }
     },
 )
 async def create(

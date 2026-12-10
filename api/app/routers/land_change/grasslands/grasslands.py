@@ -69,17 +69,7 @@ def create_analysis_service(
             "measures": "Grassland area (ha)",
             "time_basis": "annual",
             "coverage": "2000-2024",
-        },
-        "x-map-layers": [
-            {
-                "name": "grasslands",
-                "title": "Natural/semi-natural grassland",
-                "tile_url": "https://eoapi-cache.globalnaturewatch.org/raster/collections/grasslands-v-1/items/grasslands-{year}/tiles/WebMercatorQuad/{z}/{x}/{y}.png?colormap=%7B%220%22%3A%20%5B0%2C%200%2C%200%2C%200%5D%2C%20%221%22%3A%20%5B0%2C%200%2C%200%2C%200%5D%2C%20%222%22%3A%20%5B255%2C%20153%2C%2022%2C%20255%5D%2C%20%223%22%3A%20%5B0%2C%200%2C%200%2C%200%5D%7D&assets=asset&expression=asset%2A%28asset%3C4%29%2A%28asset%3E%3D0%29&asset_as_band=True",  # noqa: E501
-                "parameters": {
-                    "year": "a year from 2000 to 2024, usually the payload's end_year"
-                },
-            }
-        ],
+        }
     },
 )
 async def create(

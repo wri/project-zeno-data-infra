@@ -78,29 +78,7 @@ def create_analysis_service(
                 "using the forest filter, and attributing loss to a cause "
                 "using the driver intersection"
             ),
-        },
-        "x-map-layers": [
-            {
-                "name": "tree_cover_loss",
-                "title": "Tree cover loss",
-                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_loss/v1.13/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold={canopy_cover}&render_type=true_color",  # noqa: E501
-                "parameters": {"canopy_cover": "the payload's canopy_cover"},
-            },
-            {
-                "name": "tree_cover_loss_by_driver",
-                "title": "Tree cover loss by dominant driver",
-                "tile_url": "https://tiles.globalforestwatch.org/wri_google_tree_cover_loss_drivers/v1.13/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold={canopy_cover}&render_type=true_color",  # noqa: E501
-                "intersection": "driver",
-                "parameters": {"canopy_cover": "the payload's canopy_cover"},
-            },
-            {
-                "name": "tree_cover_loss_from_fires",
-                "title": "Tree cover loss from fires",
-                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_loss_from_fires/v1.13/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold={canopy_cover}&render_type=true_color",  # noqa: E501
-                "intersection": "fire",
-                "parameters": {"canopy_cover": "the payload's canopy_cover"},
-            },
-        ],
+        }
     },
 )
 async def create(

@@ -30,24 +30,6 @@ class AreaMatch:
     name: str
     display_name: str
     aoi: dict[str, Any]
-    bbox: list[float] | None = None
-
-
-@dataclass(frozen=True)
-class Subregion:
-    """An area within another, with the area of interest to request analyses
-    for it."""
-
-    name: str
-    aoi: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class SubregionList:
-    """The largest subregions of an area, and how many it has in all."""
-
-    total: int
-    areas: list[Subregion]
 
 
 class AnalyticsClient(Protocol):
@@ -63,24 +45,7 @@ class AnalyticsClient(Protocol):
         """Start an analysis and return the link to poll for its state."""
         ...
 
-    async def subregions(
-        self,
-        aoi: dict[str, Any],
-        area_type: str,
-        level: int | None,
-        limit: int,
-    ) -> SubregionList: ...
-
     async def get_analysis(self, link: str) -> AnalysisState: ...
-
-    def geometry_link(self, aoi: dict[str, Any]) -> str:
-        """Where the area's boundary can be downloaded as GeoJSON."""
-        ...
-
-    async def data_catalog(self, dataset: str | None) -> dict[str, Any]:
-        """The STAC catalog of the data behind the datasets, or one dataset's
-        collection."""
-        ...
 
 
 class AnalyticsClients(Protocol):

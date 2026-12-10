@@ -36,14 +36,7 @@ router = APIRouter(prefix="/eudr_supply_chain_deforestation")
             "prefer_for": (
                 "EUDR, supply chain, deforestation-free or no-conversion questions"
             ),
-        },
-        "x-map-layers": [
-            {
-                "name": "tree_cover_loss",
-                "title": "Tree cover loss",
-                "tile_url": "https://tiles.globalforestwatch.org/umd_tree_cover_loss/v1.13/dynamic/{z}/{x}/{y}.png?tree_cover_density_threshold=10&render_type=true_color",  # noqa: E501
-            }
-        ],
+        }
     },
 )
 async def create(
