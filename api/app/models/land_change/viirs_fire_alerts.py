@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import List, Literal, Optional
+from typing import ClassVar, List, Literal, Optional
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
@@ -24,7 +24,7 @@ def parse_date(value: str) -> date:
 
 
 class ViirsAdminAoi(AdminAreaOfInterest):
-    max_admin_level = 2
+    max_admin_level: ClassVar[int] = 2
 
 
 class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
