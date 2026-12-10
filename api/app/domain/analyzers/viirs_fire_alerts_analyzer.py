@@ -1,5 +1,7 @@
 from typing import Dict, Optional
 
+import newrelic.agent as nr_agent
+
 from app.domain.analyzers.analyzer import Analyzer
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.precomputed_table import sql_string_list
@@ -26,6 +28,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         self.counts_table = counts_table
         self.input_uris = input_uris
 
+    @nr_agent.function_trace(name="ViirsFireAlertsAnalyzer.analyze")
     async def analyze(self, analysis: Analysis) -> None:
         analytics_in = self.input_model(**analysis.metadata)
 
