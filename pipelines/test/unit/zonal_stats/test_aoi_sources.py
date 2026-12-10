@@ -1,11 +1,16 @@
 import pickle
 
+import geopandas as gpd
 import pytest
 from pyiceberg.expressions import EqualTo
 from shapely.geometry import box
 
 from pipelines.test.unit.conftest import custom_aoi_rows
-from pipelines.zonal_stats.aoi_sources import IcebergSource, custom_aoi_source
+from pipelines.zonal_stats.aoi_sources import (
+    GeoParquetSource,
+    IcebergSource,
+    custom_aoi_source,
+)
 
 
 def test_custom_aoi_source_reads_bounds_and_nearby_polygons(custom_aoi_table):
@@ -83,3 +88,37 @@ def test_source_survives_pickling_for_dask_tasks(custom_aoi_table):
     assert isinstance(copy, IcebergSource)
     assert copy == source
     assert copy.read((0, 0, 1, 1))["aoi_id"].tolist() == ["a"]
+
+
+@pytest.fixture
+def aois_geoparquet(tmp_path):
+    """An AOI dataset GeoParquet as the AOI pipeline writes it: sorted by id,
+    with a covering bbox column."""
+    uri = str(tmp_path / "aois.parquet")
+    gpd.GeoDataFrame(
+        {"aoi_id": ["a", "b", "c"]},
+        geometry=[box(0, 0, 1, 1), box(5, 5, 6, 6), box(0.5, 0.5, 2, 2)],
+        crs="EPSG:4326",
+    ).to_parquet(uri, write_covering_bbox=True)
+    return uri
+
+
+def test_geoparquet_source_reads_only_the_listed_aois(aois_geoparquet):
+    source = GeoParquetSource(aois_geoparquet, "protected_area", ("a", "b"))
+
+    bounds = source.read_bounds().set_index("aoi_id")
+    assert sorted(bounds.index) == ["a", "b"]
+    assert bounds.loc["b"].tolist() == [5, 5, 6, 6]
+
+    read = source.read((0.5, 0.5, 0.6, 0.6)).set_index("aoi_id")
+    assert list(read.index) == ["a"]
+    assert read.geometry.loc["a"].equals(box(0, 0, 1, 1))
+    assert read.crs == "EPSG:4326"
+    assert source.provenance == {"aoi_source": f"geoparquet:{aois_geoparquet}"}
+
+
+def test_geoparquet_source_without_listed_aois_is_empty(aois_geoparquet):
+    source = GeoParquetSource(aois_geoparquet, "protected_area", ())
+
+    assert source.read_bounds().empty
+    assert source.read((0, 0, 10, 10)).empty

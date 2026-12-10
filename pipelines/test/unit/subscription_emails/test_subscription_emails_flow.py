@@ -215,7 +215,9 @@ def s3(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        stages, "read_names", lambda by_type: {"BRA.16": "Paraná", "PER.17": "Loreto"}
+        stages,
+        "read_names",
+        lambda by_type: {"admin": {"BRA.16": "Paraná", "PER.17": "Loreto"}},
     )
     monkeypatch.setattr(stages, "write_last_sent_week_end", fake.weeks_recorded.append)
     monkeypatch.setattr(stages, "delete_old_sent_markers", lambda today: 0)

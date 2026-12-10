@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pandas as pd
+
 from pipelines.aois.aoi_source import AoiSource
 from pipelines.aois.gadm import GadmSource
 from pipelines.aois.vector_file_source import VectorFileSource
@@ -38,9 +39,13 @@ def aoi_sources() -> tuple[AoiSource, ...]:
         ),
         VectorFileSource(
             source="landmark",
-            version="v20260617",
-            uri="s3://wri-lcl-public-unsafe/20260617_IP_LC_and_Indicative.gdb.zip",
-            layer="IP_LC_Indicative_20260617",
+            # Zeno ingests this same file. Landmark renumbers ids between
+            # releases, so both must read the same one for an id to name the
+            # same area. The API reads this release's GeoParquet
+            # (api/app/dependencies.py), so change both together.
+            version="v20250625",
+            uri="s3://gfw-data-lake/landmark_ip_lc_and_indicative_poly/v20250625/"
+            "vector/epsg-4326/default.ndjson",
             id_column="landmark_id",
             # Esri-computed in the source projection, so stale after reprojecting
             dropped_columns=("shape_length", "shape_area"),
@@ -64,3 +69,9 @@ def select_aoi_sources(
 def aoi_prefix(source: AoiSource) -> str:
     """Where the pipeline writes one AOI source's outputs."""
     return f"s3://{ANALYTICS_BUCKET}/vectors/aois/{source.source}/{source.version}"
+
+
+def aoi_geoparquet_uri_by_name(name: str) -> str:
+    """Locate the GeoParquet of the named AOI source, at its pinned version."""
+    (source,) = select_aoi_sources(aoi_sources(), name)
+    return f"{aoi_prefix(source)}/aois.parquet"

@@ -13,10 +13,13 @@ from pipelines.sparkpost import (
 )
 from pipelines.subscription_emails import stages
 from pipelines.utils import get_secret
-from pipelines.zeno_api import Subscription, ZenoApiClient
+from pipelines.zeno_api import (
+    ZENO_SUPERUSER_KEY_SECRET_ID,
+    Subscription,
+    ZenoApiClient,
+)
 
 SPARKPOST_API_KEY_SECRET_ID = "sparkpost/api-key"
-ZENO_SUPERUSER_KEY_SECRET_ID = "project-zeno/superuser-key"
 # The SparkPost template's HTML is kept in ../templates/gnw_weekly_alerts.html.
 # Its subject (set in SparkPost) is
 #   Your weekly alerts: {{total_area}} across {{dashboard_count}}
@@ -106,12 +109,16 @@ def email_week(
     emails = {}
     if ready_to_send:
         aoi_ids_by_type = stages.group_aoi_ids_by_type(ready_to_send)
-        results_uris = [
-            stages.alert_results_uri(version, aoi_type)
-            for aoi_type in sorted(aoi_ids_by_type)
-        ]
-        aoi_ids = sorted({s.aoi_id for s in ready_to_send})
-        areas = read_alert_areas_task(results_uris, aoi_ids, start_date, end_date)
+        # One read per type, as ids are only unique within a type.
+        areas = {
+            aoi_type: read_alert_areas_task(
+                stages.alert_results_uris(version, aoi_type),
+                aoi_ids,
+                start_date,
+                end_date,
+            )
+            for aoi_type, aoi_ids in aoi_ids_by_type.items()
+        }
         names = read_aoi_names_task(aoi_ids_by_type)
         emails = stages.build_emails(
             ready_to_send, areas, names, start_date, end_date, alerts_version_date

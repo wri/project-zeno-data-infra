@@ -28,6 +28,9 @@ def openapi_document():
             "/v0/land_change/tree_cover_loss/analytics/{resource_id}": {
                 "get": {"summary": "Get Tree Cover Loss Analysis Result"}
             },
+            "/v0/land_change/tree_cover_loss/latest": {
+                "get": {"summary": "Latest Tree Cover Loss Data"}
+            },
             "/v0/land_change/tree_cover/analytics": {
                 "post": {"summary": "Create Tree Cover Analysis Task"}
             },
@@ -93,3 +96,12 @@ def test_describe_includes_the_datasets_map_layers():
     assert catalog.describe("tree_cover_loss").map_layers == [
         {"name": "tree_cover_loss", "tile_url": "https://t/{z}"}
     ]
+
+
+def test_finds_the_latest_data_endpoint_beside_a_dataset():
+    catalog = ApiCatalog(openapi_document())
+
+    assert catalog.latest_path("tree_cover_loss") == (
+        "/v0/land_change/tree_cover_loss/latest"
+    )
+    assert catalog.latest_path("tree_cover") is None

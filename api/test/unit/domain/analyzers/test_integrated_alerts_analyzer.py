@@ -14,6 +14,7 @@ from app.domain.analyzers import zonal_statistics_analyzer
 from app.domain.analyzers.integrated_alerts_analyzer import (
     IntegratedAlertsAnalyzer,
     build_input_uris,
+    summarize_alerts,
 )
 from app.domain.models.analysis import Analysis
 from app.domain.models.dataset import Dataset
@@ -45,6 +46,28 @@ def test_build_input_uris_versions_zarr_and_parquet():
         "s3://lcl-analytics/zonal-statistics/integrated-alerts/v20260706/"
         "custom-integrated-alerts.parquet"
     )
+    for key, file_name in [
+        (
+            "admin_subdistrict_results_table_uri",
+            "admin_subdistrict-integrated-alerts.parquet",
+        ),
+        (
+            "protected_area_results_table_uri",
+            "protected_area-integrated-alerts.parquet",
+        ),
+        (
+            "key_biodiversity_area_results_table_uri",
+            "key_biodiversity_area-integrated-alerts.parquet",
+        ),
+        (
+            "indigenous_land_results_table_uri",
+            "indigenous_land-integrated-alerts.parquet",
+        ),
+    ]:
+        assert uris[key] == (
+            "s3://lcl-analytics/zonal-statistics/integrated-alerts/v20260706/"
+            + file_name
+        )
     # pixel area is version-independent and still resolved
     pixel_area_uri = uris[str(Dataset.pixel_area_m2_10m)]
     assert pixel_area_uri
@@ -74,20 +97,32 @@ X_VALS = np.linspace(105.0, 105.00225, 10)  # longitude, ascending
 
 
 def make_analysis(
-    aoi, start_date="2029-01-01", end_date="2032-12-31", land_filter=None
+    aoi, start_date="2029-01-01", end_date="2032-12-31", land_filter=None, **options
 ) -> Analysis:
     metadata = IntegratedAlertsAnalyticsIn(
-        aoi=aoi, start_date=start_date, end_date=end_date, land_filter=land_filter
+        aoi=aoi,
+        start_date=start_date,
+        end_date=end_date,
+        land_filter=land_filter,
+        **options,
     ).model_dump()
     return Analysis(result=None, metadata=metadata, status="pending")
 
 
 def admin_sources(table_uri):
     return {
-        "admin": PrecomputedSource(
-            DuckDbPrecalcQueryService(table_uri=table_uri), PrecomputedAdminLevels()
-        )
+        "admin": [
+            PrecomputedSource(
+                DuckDbPrecalcQueryService(table_uri=table_uri),
+                PrecomputedAdminLevels(),
+            )
+        ]
     }
+
+
+def listed_results_source(table_uri):
+    results = DuckDbPrecalcQueryService(table_uri=table_uri)
+    return PrecomputedSource(results, ResultsTableCoverage(results))
 
 
 def write_results_table(path, rows):
@@ -236,6 +271,84 @@ class TestPrecomputedAdminAnalysis:
 
         pd.testing.assert_frame_equal(expected, df, check_like=True, check_dtype=False)
 
+    @pytest.mark.asyncio
+    async def test_weekly_bins_of_the_chosen_confidences(
+        self, precomputed_admin_results
+    ):
+        analyzer = IntegratedAlertsAnalyzer(
+            precomputed_sources=admin_sources(precomputed_admin_results),
+            input_uris={},
+        )
+        analysis = make_analysis(
+            {"type": "admin", "ids": ["BRA.1"]},
+            start_date="2024-01-01",
+            end_date="2024-12-31",
+            interval="week",
+            alert_confidence=["high", "highest"],
+        )
+
+        await analyzer.analyze(analysis)
+
+        # 2024-06-15 is a Saturday, in the week starting Monday 2024-06-10.
+        expected = pd.DataFrame(
+            {
+                "aoi_id": ["BRA.1", "BRA.1"],
+                "aoi_type": ["admin", "admin"],
+                "alert_date": ["2024-01-01", "2024-06-10"],
+                "alert_confidence": ["high", "highest"],
+                "area_ha": [5.0, 2.0],
+            }
+        )
+        pd.testing.assert_frame_equal(
+            expected, pd.DataFrame(analysis.result), check_like=True, check_dtype=False
+        )
+
+
+class TestSummarizeAlerts:
+    daily = {
+        "aoi_id": ["BRA.1"] * 4,
+        "aoi_type": ["admin"] * 4,
+        # Monday and Sunday of one week, then the next Monday.
+        "alert_date": ["2024-01-01", "2024-01-07", "2024-01-07", "2024-01-08"],
+        "alert_confidence": ["high", "high", "low", "high"],
+        "area_ha": [1.0, 2.0, 4.0, 8.0],
+    }
+
+    def test_days_stay_as_they_are_by_default(self):
+        result = summarize_alerts(self.daily, "day", ["low", "high", "highest"])
+
+        assert pd.DataFrame(result).shape[0] == 4
+
+    def test_weeks_sum_the_days_from_monday_to_sunday(self):
+        result = pd.DataFrame(summarize_alerts(self.daily, "week", ["high"]))
+
+        assert result["alert_date"].tolist() == ["2024-01-01", "2024-01-08"]
+        assert result["area_ha"].tolist() == [3.0, 8.0]
+
+    def test_months_start_on_the_first(self):
+        result = pd.DataFrame(summarize_alerts(self.daily, "month", ["high"]))
+
+        assert result["alert_date"].tolist() == ["2024-01-01"]
+        assert result["area_ha"].tolist() == [11.0]
+
+    def test_total_is_one_row_for_each_area_and_confidence(self):
+        result = pd.DataFrame(
+            summarize_alerts(self.daily, "total", ["low", "high", "highest"])
+        )
+
+        assert "alert_date" not in result
+        assert dict(zip(result["alert_confidence"], result["area_ha"])) == {
+            "high": 11.0,
+            "low": 4.0,
+        }
+
+    def test_no_alerts_gives_empty_columns(self):
+        empty = {column: [] for column in self.daily}
+
+        result = summarize_alerts(empty, "total", ["high"])
+
+        assert result["area_ha"] == []
+
 
 class TestPrecomputedCustomAnalysis:
     @pytest.fixture
@@ -251,8 +364,7 @@ class TestPrecomputedCustomAnalysis:
 
     @staticmethod
     def custom_sources(table_uri):
-        results = DuckDbPrecalcQueryService(table_uri=table_uri)
-        return {"custom_aoi": PrecomputedSource(results, ResultsTableCoverage(results))}
+        return {"custom_aoi": [listed_results_source(table_uri)]}
 
     @pytest.mark.asyncio
     async def test_custom_ids_with_precomputed_rows_are_read_from_the_table(
@@ -498,3 +610,75 @@ async def test_admin_areas_below_precomputed_levels_are_computed_on_the_fly(
 
     on_the_fly.assert_awaited_once()
     precomputed.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_listed_areas_are_read_from_their_own_table(tmp_path):
+    table_uri = write_results_table(
+        tmp_path / "results.parquet", [("351784", "2024-02-02", "high", 2, 3.0)]
+    )
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources={"protected_area": [listed_results_source(table_uri)]},
+        input_uris={"x": "y"},
+    )
+    analysis = make_analysis(
+        {"type": "protected_area", "ids": ["351784"]},
+        start_date="2024-01-01",
+        end_date="2024-12-31",
+    )
+
+    with patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly:
+        await analyzer.analyze(analysis)
+
+    on_the_fly.assert_not_awaited()
+    assert analysis.result["aoi_id"] == ["351784"]
+    assert analysis.result["area_ha"] == [3.0]
+    assert analysis.result["aoi_type"] == ["protected_area"]
+
+
+@pytest.mark.asyncio
+async def test_ids_an_earlier_table_does_not_cover_are_read_from_the_next(tmp_path):
+    later_table = write_results_table(
+        tmp_path / "later.parquet", [("BRA.1.2.3", "2024-02-02", "high", 2, 3.0)]
+    )
+    sources = admin_sources(tmp_path / "missing.parquet")
+    sources["admin"].append(listed_results_source(later_table))
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources=sources, input_uris={"x": "y"}
+    )
+    analysis = make_analysis(
+        {"type": "admin", "ids": ["BRA.1.2.3"]},
+        start_date="2024-01-01",
+        end_date="2024-12-31",
+    )
+
+    with patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly:
+        await analyzer.analyze(analysis)
+
+    on_the_fly.assert_not_awaited()
+    assert analysis.result["aoi_id"] == ["BRA.1.2.3"]
+    assert analysis.result["aoi_type"] == ["admin"]
+
+
+@pytest.mark.asyncio
+async def test_a_later_table_is_not_queried_once_earlier_ones_cover_every_id(
+    tmp_path,
+):
+    later_coverage = AsyncMock()
+    sources = admin_sources(tmp_path / "admin.parquet")
+    sources["admin"].append(PrecomputedSource(AsyncMock(), later_coverage))
+    analyzer = IntegratedAlertsAnalyzer(
+        precomputed_sources=sources, input_uris={"x": "y"}
+    )
+    analysis = make_analysis({"type": "admin", "ids": ["BRA.1"]})
+
+    with (
+        patch.object(analyzer, "_run_on_the_fly", AsyncMock()) as on_the_fly,
+        patch.object(
+            analyzer, "_run_precomputed", AsyncMock(return_value={"aoi_id": []})
+        ),
+    ):
+        await analyzer.analyze(analysis)
+
+    later_coverage.select_precomputed_ids.assert_not_awaited()
+    on_the_fly.assert_not_awaited()

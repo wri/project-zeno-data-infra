@@ -68,28 +68,52 @@ PREFECT_API_KEY = "*********"
 
 ### Running a Pipeline
 
-Pipelines are launched via the Click CLI in `run_updates.py`. Run with `--help` to see all available options:
+Pipelines are launched via the Click CLI in `run_updates.py`. `--flow` picks the
+flow to run; run with `--help` to see all the options:
 
 ```bash
 python -m pipelines.run_updates --help
 ```
 
-```
-Usage: python -m pipelines.run_updates [OPTIONS]
+The flows (`--flow`, default `dist_update`):
 
-Options:
-  --flow [dist_update|tcl_update]
-                                  Which update flow to run.
-  --version TEXT                  Dataset version (required for tcl_update).
-  --overwrite                     Overwrite existing outputs.
-  --is-latest                     Mark this version as latest.
-  --help                          Show this message and exit.
-```
+| Flow | What it does |
+|---|---|
+| `integrated_alerts_update` | Integrated alerts zonal stats: builds the version's zarr, the admin and custom AOI results, and the alert points table. Runs automatically each week (around Sunday), triggered when gfw-datapump publishes a new integrated alerts version; with `--send-emails`, sends the week's subscription emails at the end. |
+| `subscription_emails` | Emails each dashboard subscriber the week's high and highest confidence integrated alerts in their dashboards' areas. Runs automatically every day in production; usually it has nothing new to send. |
+| `viirs_fire_alerts_update` | Appends new NOAA-20 VIIRS fire alerts to the `alerts.viirs_fire_alerts` Iceberg table, then counts the last year of alerts by admin area. Runs automatically every day. |
+| `tcl_update` | Tree cover loss and carbon flux zonal stats. Run by hand, yearly. |
+| `wur_update` | Creates new Data API versions of the WUR alert drivers datasets, after exporting GeoTIFFS from WUR raw GEE assets. Run by hand, about monthly. |
+| `land_ghg_inventory_update` | All land GHG inventory components. Run by hand, about yearly. |
+| `land_ghg_inventory_vegetation_update`, `land_ghg_inventory_agriculture_update`, `land_ghg_inventory_mineral_soil_update`, `land_ghg_inventory_organic_soil_update` | One land GHG inventory component each. |
+| `aois_update` | Builds the AOI GeoParquets, for every AOI source or just `--aoi-source`. Run when an AOI dataset changes. |
+| `aoi_name_index` | Rebuilds the AOI name search index. Run by hand after an AOI dataset update. |
+| `dist_update` | DIST alerts zonal stats (plus grasslands and natural lands areas). No longer used: replaced by `integrated_alerts_update`. |
 
-Example — run the DIST alerts update:
+The other arguments, and the flows that take them (`#` = required for that
+flow). A flow not listed for an argument ignores it.
+
+| Argument | Flows | Description |
+|---|---|---|
+| `--version` | `tcl_update`#, `wur_update`#, all `land_ghg_inventory_*` flows#, `integrated_alerts_update`, `dist_update` | Dataset version, e.g. `v20261122`. If `integrated_alerts_update` or `dist_update` gets none, it uses the latest version from the Data API and marks it latest. |
+| `--overwrite` | `integrated_alerts_update`, `tcl_update`, all `land_ghg_inventory_*` flows, `aois_update`, `aoi_name_index`, `viirs_fire_alerts_update`, `dist_update` | Recompute outputs that already exist. For `viirs_fire_alerts_update`, recomputes the admin counts. |
+| `--is-latest` | `integrated_alerts_update`, `wur_update`, `dist_update` | Mark this version as the latest. |
+| `--bbox` | `integrated_alerts_update`, all `land_ghg_inventory_*` flows | `minx,miny,maxx,maxy`: compute just this area, written to a local parquet instead of S3, for test runs. |
+| `--content-date` | `wur_update`# | `YYYY-MM-DD` date up to which the alert drivers have been calculated. |
+| `--aoi-source` | `aois_update` | Build only this AOI source; all sources if omitted. |
+| `--refresh-importance` | `aoi_name_index` | Download the external sources of AOI importance again instead of using their cached copies. |
+| `--send-emails` | `integrated_alerts_update`, `subscription_emails` | Actually send the subscription emails. Without it, `subscription_emails` only logs each email's data, and `integrated_alerts_update` doesn't email. |
+| `--test-recipient` | `subscription_emails` | Send every email to this address instead of the subscribers', and record nothing (so the real emails still go out later). Needs `--send-emails`. |
+| `--local` | `integrated_alerts_update`, `tcl_update`, all `land_ghg_inventory_*` flows, `dist_update` | Run the Dask compute on this machine instead of a Coiled cluster. (The other flows never use a cluster.) |
+| `--performance-report` | `integrated_alerts_update`, `tcl_update`, all `land_ghg_inventory_*` flows, `dist_update` | Write a Dask performance report HTML file to this path. Coiled runs only; ignored with `--local`. |
+
+Example — run the integrated alerts update for one version, and mark it as
+the latest (as the weekly automatic run does, except that this sends no
+subscription emails without `--send-emails`):
 
 ```bash
-python -m pipelines.run_updates --flow dist_update --version v20260301
+python -m pipelines.run_updates --flow integrated_alerts_update \
+    --version v20261122 --is-latest
 ```
 
 Example — create new Data API versions of the WUR alert drivers datasets
@@ -108,7 +132,8 @@ confidence integrated alerts in their dashboards' areas, right after the weekly
 integrated alerts update. Without `--send-emails`, the emails are only logged,
 not sent. `--test-recipient` sends them all to one address instead of the
 subscribers'. The weekly `integrated_alerts_update` also sends them at the end,
-but only when run with `--send-emails`.
+but only when run with `--send-emails`. In production both happen automatically
+(see Automatic Triggers below).
 
 ```bash
 python -m pipelines.run_updates --flow subscription_emails --send-emails
@@ -153,13 +178,20 @@ There are two deployments available:
 
 ![Find the deployment and trigger a custom run](prefect_cloud_1.png)
 
-   - **flow_name** — `dist_update` or `tcl_update`
-   - **version** — the dataset version (e.g. `v20260301`; required for `tcl_update`)
-   - **overwrite** — set to `true` to re-run over existing outputs
-   - **is_latest** — set to `true` to mark this version as the latest served by the analytics API
-   - **content_date** — for `wur_update` only: the `YYYY-MM-DD` date up to which the WUR alert drivers have been calculated
-   - **send_emails** — for `integrated_alerts_update` and `subscription_emails` only: set to `true` to actually send the week's subscription emails
-   - **test_recipient** — for `subscription_emails` only: send every email to this address instead of the subscribers'
+   - **flow_name** — the flow to run: any flow in the flows table under
+     [Running a Pipeline](#running-a-pipeline) except `aois_update` and
+     `aoi_name_index`, which only run from the command line
+   - **version**, **overwrite**, **is_latest** (shown as "Set as latest"),
+     **content_date**, **send_emails** and **test_recipient** — the same as the
+     command-line arguments `--version`, `--overwrite`, `--is-latest`,
+     `--content-date`, `--send-emails` and `--test-recipient`. See the arguments
+     table under [Running a Pipeline](#running-a-pipeline) for which flows take
+     each one, and which require it.
+
+   The form doesn't offer `--bbox`, `--aoi-source`, `--refresh-importance`,
+   `--local` or `--performance-report`; use the command line for those. The
+   form's parameters are defined in the deployment's `parameter_openapi_schema`
+   in `terraform/prefect.tf`.
 
 ![Configure run parameters](prefect_cloud_2.png)
 
@@ -185,6 +217,14 @@ To change the image:
 ### Automatic Triggers
 
 A **webhook + automation** is configured so that when a new DIST alerts version is published, the `dist_update` flow is triggered automatically with the version from the event payload. This is defined in `terraform/prefect.tf` as the `run-gnw-zonal-stats-on-dist-update` automation.
+
+Likewise, when a new integrated alerts version is published, the
+`run-gnw-zonal-stats-on-intdist-update` automation runs `integrated_alerts_update`
+with `send_emails = true`, so the week's subscription emails go out when it
+finishes (usually late Sunday, Pacific time). In production, the
+`subscription_emails_daily` schedule also runs `subscription_emails` with
+`send_emails = true` every day at 6am Pacific, to send any emails a failed run
+left unsent; when there's no newly ready week, it sends nothing.
 
 ## VIIRS Fire Alerts
 

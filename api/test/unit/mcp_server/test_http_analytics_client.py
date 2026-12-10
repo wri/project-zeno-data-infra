@@ -184,3 +184,14 @@ def test_geometry_links_are_on_the_callers_host():
 
     assert admin == "http://analytics.example.org/v0/aois/admin/PER.26.3.2"
     assert world == "http://analytics.example.org/v0/aois/global/global"
+
+
+@pytest.mark.asyncio
+async def test_latest_data_returns_the_response_data():
+    body = {"data": {"alert_date": "2026-10-12", "version": "v20261014"}}
+    client, requests = client_returning(httpx.Response(200, json=body))
+
+    latest = await client.latest_data("/v0/land_change/x/latest")
+
+    assert requests[0].url.path == "/v0/land_change/x/latest"
+    assert latest == {"alert_date": "2026-10-12", "version": "v20261014"}

@@ -62,7 +62,9 @@ def predefined_aoi_uris() -> dict[str, str]:
         "admin": f"{vectors}/gadm/v4.1.85/aois.parquet",
         "key_biodiversity_area": f"{vectors}/kba/v20240904/aois.parquet",
         "protected_area": f"{vectors}/wdpa/v202512/aois.parquet",
-        "indigenous_land": f"{vectors}/landmark/v20260617/aois.parquet",
+        # Must be the Landmark release in pipelines/aois/sources.py, which is
+        # the release Zeno ingests.
+        "indigenous_land": f"{vectors}/landmark/v20250625/aois.parquet",
     }
 
 
@@ -107,7 +109,7 @@ def get_aoi_name_search() -> AoiNameSearch:
     """Searches the names of every predefined AOI, in the index the AOI pipeline
     built on a pinned date, loaded once per process."""
     return AoiNameSearch(
-        TantivyAoiNameCandidates("s3://lcl-analytics/vectors/aois/search/v20261120"),
+        TantivyAoiNameCandidates("s3://lcl-analytics/vectors/aois/search/v20261202"),
         AoiNameRanking(),
     )
 

@@ -1,7 +1,11 @@
 import httpx
 import pytest
 
-from pipelines.zeno_api import Subscription, ZenoApiClient
+from pipelines.zeno_api import (
+    DashboardArea,
+    Subscription,
+    ZenoApiClient,
+)
 
 SUBSCRIPTION_JSON = {
     "subscription_id": "00000000-0000-0000-0000-000000000001",
@@ -44,3 +48,28 @@ def test_list_subscriptions_raises_on_error():
 
     with pytest.raises(httpx.HTTPStatusError):
         _client(handler).list_subscriptions()
+
+
+DASHBOARD_AREA_JSON = {
+    "dashboard_id": "00000000-0000-0000-0000-000000000003",
+    "aoi_type": "protected_area",
+    "aoi_id": "351784",
+}
+
+
+def test_list_dashboard_areas_gets_eligible_dashboards_with_bearer_token():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=[DASHBOARD_AREA_JSON])
+
+    areas = _client(handler).list_dashboard_areas()
+
+    (request,) = requests
+    assert str(request.url) == (
+        "https://api.globalnaturewatch.org/api/admin/dashboards"
+        "?eligible_for_subscription=true"
+    )
+    assert request.headers["Authorization"] == "Bearer superuser-key"
+    assert areas == [DashboardArea(aoi_type="protected_area", aoi_id="351784")]

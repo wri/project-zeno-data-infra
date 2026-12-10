@@ -31,6 +31,15 @@ class TestIntegratedAlertsAnalyticsIn:
                 intersections=["driver"],
             )
 
+    def test_rejects_an_unknown_interval(self):
+        with pytest.raises(ValidationError):
+            IntegratedAlertsAnalyticsIn(
+                aoi={"type": "admin", "ids": ["IDN.24.9"]},
+                start_date="2024-01-01",
+                end_date="2024-12-31",
+                interval="quarter",
+            )
+
     def test_rejects_bad_date(self):
         with pytest.raises(ValidationError):
             IntegratedAlertsAnalyticsIn(
@@ -91,17 +100,17 @@ class TestIntegratedAlertsPointsAnalyticsIn:
         [
             {"type": "admin", "ids": ["BRA.1"]},
             {"type": "custom_aoi", "ids": ["0b6c1f8e-3d2a-4c55-9a8e-2f4d6b7c9e10"]},
+            {"type": "protected_area", "ids": ["555758964"]},
+            {"type": "key_biodiversity_area", "ids": ["1"]},
+            {"type": "indigenous_land", "ids": ["MEX11287"]},
         ],
     )
-    def test_takes_admin_or_saved_custom_aois(self, aoi):
+    def test_takes_admin_saved_custom_and_named_aois(self, aoi):
         assert IntegratedAlertsPointsAnalyticsIn(aoi=aoi).aoi.type == aoi["type"]
 
     @pytest.mark.parametrize(
         "aoi",
         [
-            {"type": "protected_area", "ids": ["555758964"]},
-            {"type": "key_biodiversity_area", "ids": ["1"]},
-            {"type": "indigenous_land", "ids": ["MEX11287"]},
             {
                 "type": "feature_collection",
                 "feature_collection": {
@@ -117,6 +126,6 @@ class TestIntegratedAlertsPointsAnalyticsIn:
             },
         ],
     )
-    def test_rejects_other_aoi_types(self, aoi):
+    def test_rejects_unsaved_feature_collections(self, aoi):
         with pytest.raises(ValidationError):
             IntegratedAlertsPointsAnalyticsIn(aoi=aoi)
