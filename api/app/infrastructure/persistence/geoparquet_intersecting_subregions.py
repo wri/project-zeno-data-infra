@@ -1,5 +1,7 @@
 import asyncio
-from typing import List
+import operator
+from functools import reduce
+from typing import List, Tuple
 
 import pyarrow.compute as compute
 import pyarrow.dataset as dataset
@@ -13,8 +15,10 @@ from app.domain.repositories.aoi_subregions import IntersectingSubregions
 class GeoParquetIntersectingSubregions(IntersectingSubregions):
     """Reads one type of AOI from a GeoParquet with `aoi_id`, `area_ha`, a
     name column, `geometry` and a `bbox` covering column. Rows are pruned by
-    bounding box first; an AOI counts as inside when a point within it lies
-    inside the parent, so neighbors that only share a border are left out."""
+    bounding box first, one box per hemisphere so a parent across the
+    antimeridian doesn't span the whole globe. An AOI counts as inside when
+    a point within it lies inside the parent, so neighbors that only share a
+    border are left out."""
 
     def __init__(
         self,
@@ -34,12 +38,8 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
         )
 
     def _read(self, geometry: BaseGeometry) -> List[AoiSubregion]:
-        xmin, ymin, xmax, ymax = geometry.bounds
-        overlapping = (
-            (compute.field("bbox", "xmin") <= xmax)
-            & (compute.field("bbox", "xmax") >= xmin)
-            & (compute.field("bbox", "ymin") <= ymax)
-            & (compute.field("bbox", "ymax") >= ymin)
+        overlapping = reduce(
+            operator.or_, map(overlaps_bounds, hemisphere_bounds(geometry))
         )
         table = dataset.dataset(self.uri, format="parquet").to_table(
             columns=["aoi_id", "area_ha", self.name_column, "geometry"],
@@ -60,3 +60,26 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
                     )
                 )
         return subregions
+
+
+Bounds = Tuple[float, float, float, float]
+
+
+def hemisphere_bounds(geometry: BaseGeometry) -> List[Bounds]:
+    """The bounds of the geometry's parts west and east of the prime meridian,
+    by where each part's center lies."""
+    parts = shapely.get_parts(geometry)
+    west = [part for part in parts if part.centroid.x < 0]
+    east = [part for part in parts if part.centroid.x >= 0]
+    halves = [half for half in (west, east) if half]
+    return [tuple(shapely.union_all(half).bounds) for half in halves]
+
+
+def overlaps_bounds(bounds: Bounds) -> compute.Expression:
+    xmin, ymin, xmax, ymax = bounds
+    return (
+        (compute.field("bbox", "xmin") <= xmax)
+        & (compute.field("bbox", "xmax") >= xmin)
+        & (compute.field("bbox", "ymin") <= ymax)
+        & (compute.field("bbox", "ymax") >= ymin)
+    )

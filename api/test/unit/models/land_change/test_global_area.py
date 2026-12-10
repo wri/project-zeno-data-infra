@@ -1,4 +1,5 @@
-"""Every dataset that takes admin areas also takes the whole world."""
+"""Every dataset that takes admin areas also takes the whole world, except
+the deprecated DIST alerts."""
 
 import json
 
@@ -22,7 +23,6 @@ from app.models.land_change.tree_cover_loss import TreeCoverLossAnalyticsIn
 DATASETS = [
     CarbonFluxAnalyticsIn,
     DeforestationAnalyticsIn,
-    DistAlertsAnalyticsIn,
     GrasslandsAnalyticsIn,
     IntegratedAlertsAnalyticsIn,
     LandCoverChangeAnalyticsIn,
@@ -40,3 +40,9 @@ def test_the_global_area_is_one_of_the_datasets_areas(dataset):
     schema = json.dumps(dataset.model_json_schema())
 
     assert "GlobalAreaOfInterest" in schema
+
+
+def test_dist_alerts_do_not_take_the_global_area():
+    schema = json.dumps(DistAlertsAnalyticsIn.model_json_schema())
+
+    assert "GlobalAreaOfInterest" not in schema

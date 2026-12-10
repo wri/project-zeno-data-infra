@@ -63,7 +63,11 @@ class ListSubregions:
             raise UnsupportedSubregionsError(
                 f"Level {level} is not below {parent_id}, at level {parent_level}"
             )
-        return await self.admin.within(parent_id, level)
+        found = await self.admin.within(parent_id, level)
+        if not found:
+            # Raises when the parent doesn't exist, rather than listing nothing.
+            await self.geometries.load(parent)
+        return found
 
     async def intersecting_within(self, parent, area_type: str) -> List[AoiSubregion]:
         if area_type not in self.intersecting or parent.covers_globe():

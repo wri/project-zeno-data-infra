@@ -2,6 +2,7 @@ import pytest
 from shapely.geometry import box
 
 from app.domain.models.aoi_subregion import AoiSubregion
+from app.domain.repositories.aoi_geometry_repository import AoiNotFoundError
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     GlobalAreaOfInterest,
@@ -98,3 +99,42 @@ async def test_a_level_above_the_parent_is_rejected():
         await list_subregions().within(
             AdminAreaOfInterest(ids=["IDN.1"]), "admin", level=1, limit=50
         )
+
+
+class EmptyAdminSubregions:
+    async def within(self, parent_id, level):
+        return []
+
+
+class MissingGeometries:
+    async def load(self, aoi):
+        raise AoiNotFoundError(f"AOI ids not found: {aoi.ids}")
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_admin_parent_is_not_found():
+    subregions = ListSubregions(
+        admin=EmptyAdminSubregions(),
+        intersecting={},
+        geometries=MissingGeometries(),
+    )
+
+    with pytest.raises(AoiNotFoundError):
+        await subregions.within(
+            AdminAreaOfInterest(ids=["XYZ"]), "admin", level=None, limit=50
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_admin_area_without_subregions_lists_none():
+    subregions = ListSubregions(
+        admin=EmptyAdminSubregions(),
+        intersecting={},
+        geometries=FakeGeometries(),
+    )
+
+    result = await subregions.within(
+        AdminAreaOfInterest(ids=["IDN.1.1.1.1"]), "admin", level=None, limit=50
+    )
+
+    assert result.total == 0
