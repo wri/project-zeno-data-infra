@@ -105,6 +105,7 @@ class TestViirsFireAlertsAnalyzer:
         await make_analyzer(table).analyze(analysis)
 
         assert analysis.result == {column: [] for column in RESULT_COLUMNS}
+        assert analysis.metadata["latest_alert_date"] is None
 
     # 2. One row in, the same row out, with the date as YYYY-MM-DD.
     @pytest.mark.asyncio
@@ -230,10 +231,8 @@ class TestViirsFireAlertsAnalyzer:
 
     # 8. AC: "Given an end date after the latest data ... the result stops at
     # the latest alert date and states that date."
-    # Before un-skipping, decide: where does the analyzer get the latest date
-    # (the version name? the table's footer stats, like IntegratedAlertsLatestDate?),
-    # and what is the metadata key called? It's part of the contract too.
-    @pytest.mark.skip(reason="Decide where the latest date comes from and its key")
+    # The latest date comes from the table's footer stats, like integrated
+    # alerts' latest date.
     @pytest.mark.asyncio
     async def test_states_the_latest_alert_date_when_the_window_runs_past_it(
         self, tmp_path

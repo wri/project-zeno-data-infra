@@ -143,13 +143,9 @@ def reject_start_before_the_data(
     summary="Create VIIRS Fire Alerts Analysis Task",
     openapi_extra={
         "x-dataset": {
-            # TODO(PZB-1633): verify the source switch date with AJ. The
-            # pipeline README describes NOAA-20 data throughout.
             "measures": (
-                "Number of VIIRS active fire detections (375 m), by day and "
-                "confidence. Detections of active fires, not burned area. The "
-                "source changed from Suomi NPP to NOAA-20 on 25 October 2026, "
-                "so counts can shift at that date"
+                "Number of VIIRS active fire detections (NOAA-20, 375 m), by "
+                "day and confidence. Detections of active fires, not burned area"
             ),
             "time_basis": "daily",
             "coverage": "last 365 days, global, GADM admin levels 0-2",

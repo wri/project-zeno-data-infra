@@ -243,11 +243,10 @@ def test_analytics_returns_the_chosen_confidence_levels(api):
 
 
 # 9. AC: "Given an end date after the latest data ... the result stops at the
-# latest alert date and states that date." Un-skip with the analyzer's test 8,
-# using the same metadata key.
-@pytest.mark.skip(reason="Decide the metadata key, as in the analyzer's test 8")
+# latest alert date and states that date." The analyzer reads the date from
+# the fixture's table, so it is the table's newest date, not DATE_RANGE's.
 def test_analytics_result_states_the_latest_date_when_the_window_runs_past_it(api):
     created = post_analytics(api, request(end_date="2026-12-31"))
     result = client.get(created.json()["data"]["link"].replace("http://testserver", ""))
 
-    assert result.json()["data"]["metadata"]["latest_alert_date"] == "2026-12-08"
+    assert result.json()["data"]["metadata"]["latest_alert_date"] == "2026-08-10"

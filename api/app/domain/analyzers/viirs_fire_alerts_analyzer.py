@@ -1,4 +1,4 @@
-from typing import Dict
+from typing import Dict, Optional
 
 from app.domain.analyzers.analyzer import Analyzer
 from app.domain.models.analysis import Analysis
@@ -7,11 +7,16 @@ from app.infrastructure.external_services.duck_db_query_service import (
     DuckDbPrecalcQueryService,
 )
 from app.models.land_change.viirs_fire_alerts import ViirsFireAlertsAnalyticsIn
+from app.use_cases.viirs_fire_alerts.alert_date_range import (
+    AlertDatesNotFound,
+    ViirsFireAlertsDateRange,
+)
 
 
 class ViirsFireAlertsAnalyzer(Analyzer):
-    """List the newest VIIRS alert pixels in an admin area
-    (one per request) date and confidence"""
+    """Count VIIRS fire alerts by day and confidence for admin areas, from the
+    precomputed admin counts. The metadata states the latest alert date in the
+    data, so a window running past it shows where the counts stop."""
 
     input_model = ViirsFireAlertsAnalyticsIn
 
@@ -27,8 +32,21 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         query = self.build_precomputed_query(analytics_in, analytics_in.aoi.ids)
 
         result = await self.counts_table.execute(query)
+        latest_alert_date = await self.latest_alert_date()
 
         analysis.result = result
+        analysis.metadata = {
+            **analysis.metadata,
+            "latest_alert_date": latest_alert_date,
+        }
+
+    async def latest_alert_date(self) -> Optional[str]:
+        """The newest alert date in the counts, from the parquet footer like
+        integrated alerts' latest date; None if the counts are empty."""
+        try:
+            return (await ViirsFireAlertsDateRange(self.counts_table).get()).latest
+        except AlertDatesNotFound:
+            return None
 
     def build_precomputed_query(
         self, analytics_in: ViirsFireAlertsAnalyticsIn, aoi_ids
