@@ -32,7 +32,7 @@ from app.infrastructure.persistence.file_system_analysis_repository import (
     FileSystemAnalysisRepository,
 )
 from app.main import app
-from app.models.land_change.viirs_fire_alerts import ANALYTICS_NAME
+from app.models.land_change.viirs_fire_alerts import ANALYTICS_NAME, ONLY_ADMIN_AREAS
 from app.routers.land_change.viirs_fire_alerts import viirs_fire_alerts
 from app.routers.land_change.viirs_fire_alerts.viirs_fire_alerts import (
     get_alert_date_range,
@@ -190,7 +190,7 @@ def test_analytics_request_for_a_non_admin_area_gets_422(api):
     )
 
     assert response.status_code == 422
-    assert "admin" in response.text
+    assert ONLY_ADMIN_AREAS in response.text
 
 
 # 5. AC: "Given a start date before the first date in the data ... 422 and

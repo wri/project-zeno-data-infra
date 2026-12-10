@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, field_validator
 
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import AdminAreaOfInterest
@@ -10,6 +10,10 @@ ANALYTICS_NAME = "viirs_fire_alerts"
 AlertConfidence = Literal["low", "nominal", "high"]
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
 DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
+# Custom areas come with PZB-1634.
+ONLY_ADMIN_AREAS = (
+    "VIIRS fire alerts support only admin areas (GADM levels 0 to 2) for now."
+)
 
 
 class ViirsAdminAoi(AdminAreaOfInterest):
@@ -44,6 +48,15 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         title="Alert Confidence",
         description="Only count alerts of these confidence levels.",
     )
+
+    @field_validator("aoi", mode="before")
+    @classmethod
+    def only_admin_areas(cls, aoi):
+        # Runs before the AOI's own validation, to replace Pydantic's
+        # "Input should be 'admin'" with what to do about it.
+        if isinstance(aoi, dict) and aoi.get("type", "admin") != "admin":
+            raise ValueError(ONLY_ADMIN_AREAS)
+        return aoi
 
 
 class ViirsFireAlertsAnalytics(StrictBaseModel):

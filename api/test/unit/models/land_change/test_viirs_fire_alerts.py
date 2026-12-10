@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app.models.land_change.viirs_fire_alerts import (
     ANALYTICS_NAME,
+    ONLY_ADMIN_AREAS,
     ViirsFireAlertsAnalyticsIn,
 )
 
@@ -75,8 +76,10 @@ class TestViirsFireAlertsAnalyticsIn:
         with pytest.raises(ValidationError) as error:
             make_request(aoi=aoi)
 
-        # TODO: decide the wording with AJ; this is what clients will see.
-        assert "admin" in str(error.value)
+        # One error naming the fix, not Pydantic's "Input should be 'admin'".
+        assert [e["msg"] for e in error.value.errors()] == [
+            f"Value error, {ONLY_ADMIN_AREAS}"
+        ]
 
     def test_rejects_a_bad_date(self):
         with pytest.raises(ValidationError):
