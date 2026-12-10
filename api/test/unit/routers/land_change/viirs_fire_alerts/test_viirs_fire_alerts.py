@@ -1,0 +1,253 @@
+"""Routes for VIIRS fire alert counts in admin areas (PZB-1633).
+
+These cover the ticket's API tests: the latest endpoint, the two 422s, the
+default confidence and the round trip. S3 is replaced through FastAPI's
+dependency overrides: the latest version, the data's date range, and an
+analysis service over a tiny counts table, with results stored in /tmp.
+Ordered for TDD.
+
+Names the router module needs (rename freely, here and there):
+- get_latest_viirs_fire_alerts_version(): the version in the S3 `latest` marker
+- get_alert_date_range(version, environment): cached by version
+- create_analysis_service, get_analysis_repository: as in integrated alerts
+- ViirsFireAlertsDateRange: imported into the router module, so a test can
+  replace it there
+"""
+
+from datetime import date
+from test.integration import delete_resource_files
+from test.unit.domain.analyzers.test_viirs_fire_alerts_analyzer import (
+    write_counts_table,
+)
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.domain.analyzers.viirs_fire_alerts_analyzer import ViirsFireAlertsAnalyzer
+from app.domain.models.environment import Environment
+from app.infrastructure.external_services.duck_db_query_service import (
+    DuckDbPrecalcQueryService,
+)
+from app.infrastructure.persistence.file_system_analysis_repository import (
+    FileSystemAnalysisRepository,
+)
+from app.main import app
+from app.models.land_change.viirs_fire_alerts import ANALYTICS_NAME
+from app.routers.land_change.viirs_fire_alerts import viirs_fire_alerts
+from app.routers.land_change.viirs_fire_alerts.viirs_fire_alerts import (
+    get_alert_date_range,
+    get_latest_viirs_fire_alerts_version,
+)
+from app.use_cases.analysis.analysis_service import AnalysisService
+from app.use_cases.viirs_fire_alerts.alert_date_range import (
+    AlertDateRange,
+    AlertDatesNotFound,
+)
+
+client = TestClient(app)
+
+URL = "/v0/land_change/viirs_fire_alerts"
+VERSION = "v20261208"
+DATE_RANGE = AlertDateRange(first="2025-12-09", latest="2026-12-08")
+
+
+@pytest.fixture
+def api(tmp_path):
+    """The app with the latest version, the data's date range and the analysis
+    service replaced, and everything undone afterwards."""
+    table = write_counts_table(
+        tmp_path / "counts.parquet",
+        [
+            ("BRA.14", date(2026, 8, 10), "high", 3),
+            ("BRA.14", date(2026, 8, 10), "nominal", 5),
+        ],
+    )
+    repository = FileSystemAnalysisRepository(ANALYTICS_NAME)
+
+    def analysis_service():
+        return AnalysisService(
+            analysis_repository=repository,
+            analyzer=ViirsFireAlertsAnalyzer(
+                counts_table=DuckDbPrecalcQueryService(table_uri=str(table)),
+                input_uris={"admin_results_table_uri": str(table)},
+            ),
+            event=ANALYTICS_NAME,
+        )
+
+    app.dependency_overrides[get_latest_viirs_fire_alerts_version] = lambda: VERSION
+    app.dependency_overrides[get_alert_date_range] = lambda: DATE_RANGE
+    app.dependency_overrides[viirs_fire_alerts.create_analysis_service] = (
+        analysis_service
+    )
+    app.dependency_overrides[viirs_fire_alerts.get_analysis_repository] = (
+        lambda: repository
+    )
+    resource_ids = []
+    yield resource_ids
+    app.dependency_overrides.clear()
+    for resource_id in resource_ids:
+        delete_resource_files(ANALYTICS_NAME, resource_id)
+
+
+def request(**overrides) -> dict:
+    """A valid analytics request body, with any field replaced."""
+    return {
+        "aoi": {"type": "admin", "ids": ["BRA.14"]},
+        "start_date": "2026-08-01",
+        "end_date": "2026-08-31",
+        **overrides,
+    }
+
+
+def post_analytics(resource_ids, body):
+    """POST a request, noting the resource to delete when the test ends."""
+    response = client.post(f"{URL}/analytics", json=body)
+    if response.status_code == 202:
+        resource_ids.append(response.json()["data"]["link"].rsplit("/", 1)[1])
+    return response
+
+
+def stop_before_analysis():
+    # Building an analysis would then fail with a 500, so a 422 shows the
+    # request was rejected before one was created.
+    app.dependency_overrides[viirs_fire_alerts.create_analysis_service] = lambda: None
+
+
+# 1. GET /latest, the smallest route. AC: "returns alert_date and version".
+def test_latest_returns_alert_date_and_version(api):
+    response = client.get(f"{URL}/latest")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": {"alert_date": "2026-12-08", "version": VERSION},
+        "status": "success",
+    }
+
+
+# 2. The date range is read once per version: a version's file never changes,
+# and the daily update makes a new version, so a new cache key.
+@pytest.mark.asyncio
+async def test_alert_date_range_is_queried_once_per_version(monkeypatch):
+    queried = []
+
+    class FakeDateRange:
+        def __init__(self, duckdb_query_service):
+            self.table_uri = duckdb_query_service.table_uri
+
+        async def get(self) -> AlertDateRange:
+            queried.append(self.table_uri)
+            return DATE_RANGE
+
+    monkeypatch.setattr(viirs_fire_alerts, "ViirsFireAlertsDateRange", FakeDateRange)
+    get_alert_date_range.cache_clear()
+    try:
+        for version in ["v20261207", "v20261207", "v20261208"]:
+            assert (
+                await get_alert_date_range(version, Environment.production)
+                == DATE_RANGE
+            )
+    finally:
+        get_alert_date_range.cache_clear()
+
+    assert len(queried) == 2
+    assert "v20261207" in queried[0] and "v20261208" in queried[1]
+
+
+# 3. No dates means a bad pipeline run: 503, and not cached, so the next call
+# tries again.
+def test_latest_returns_503_and_retries_when_the_data_has_no_dates(monkeypatch):
+    queried = []
+
+    class FakeEmptyDateRange:
+        def __init__(self, duckdb_query_service):
+            pass
+
+        async def get(self) -> AlertDateRange:
+            queried.append(True)
+            raise AlertDatesNotFound()
+
+    monkeypatch.setattr(
+        viirs_fire_alerts, "ViirsFireAlertsDateRange", FakeEmptyDateRange
+    )
+    app.dependency_overrides[get_latest_viirs_fire_alerts_version] = lambda: VERSION
+    get_alert_date_range.cache_clear()
+    try:
+        responses = [client.get(f"{URL}/latest") for _ in range(2)]
+    finally:
+        app.dependency_overrides.clear()
+        get_alert_date_range.cache_clear()
+
+    assert [response.status_code for response in responses] == [503, 503]
+    assert len(queried) == 2
+
+
+# 4. AC: "Given a non-admin area ... 422 ... only admin areas are supported".
+def test_analytics_request_for_a_non_admin_area_gets_422(api):
+    stop_before_analysis()
+
+    response = post_analytics(
+        api, request(aoi={"type": "protected_area", "ids": ["555625448"]})
+    )
+
+    assert response.status_code == 422
+    assert "admin" in response.text
+
+
+# 5. AC: "Given a start date before the first date in the data ... 422 and
+# names the first date."
+def test_analytics_request_starting_before_the_data_gets_422_naming_its_first_date(
+    api,
+):
+    stop_before_analysis()
+
+    response = post_analytics(api, request(start_date="2025-12-08"))
+
+    assert response.status_code == 422
+    assert "2025-12-09" in str(response.json()["detail"])
+
+
+# 6. The boundary: starting on the first date is fine.
+def test_analytics_request_starting_on_the_first_date_is_accepted(api):
+    response = post_analytics(api, request(start_date="2025-12-09"))
+
+    assert response.status_code == 202
+
+
+# 7. AC: POST gets a job link, and GET on it returns counts per day and
+# confidence: high only without alert_confidence.
+def test_analytics_post_then_get_returns_high_confidence_counts(api):
+    created = post_analytics(api, request())
+    link = created.json()["data"]["link"]
+    result = client.get(link.replace("http://testserver", ""))
+
+    assert created.status_code == 202
+    assert link.startswith(f"http://testserver{URL}/analytics/")
+    data = result.json()["data"]
+    assert data["status"] == "saved"
+    assert data["result"] == {
+        "aoi_id": ["BRA.14"],
+        "aoi_type": ["admin"],
+        "alert_date": ["2026-08-10"],
+        "alert_confidence": ["high"],
+        "alert_count": [3],
+    }
+
+
+# 8. AC: chosen confidence levels, end to end.
+def test_analytics_returns_the_chosen_confidence_levels(api):
+    created = post_analytics(api, request(alert_confidence=["high", "nominal"]))
+    result = client.get(created.json()["data"]["link"].replace("http://testserver", ""))
+
+    assert result.json()["data"]["result"]["alert_confidence"] == ["high", "nominal"]
+    assert result.json()["data"]["result"]["alert_count"] == [3, 5]
+
+
+# 9. AC: "Given an end date after the latest data ... the result stops at the
+# latest alert date and states that date." Un-skip with the analyzer's test 8,
+# using the same metadata key.
+@pytest.mark.skip(reason="Decide the metadata key, as in the analyzer's test 8")
+def test_analytics_result_states_the_latest_date_when_the_window_runs_past_it(api):
+    created = post_analytics(api, request(end_date="2026-12-31"))
+    result = client.get(created.json()["data"]["link"].replace("http://testserver", ""))
+
+    assert result.json()["data"]["metadata"]["latest_alert_date"] == "2026-12-08"

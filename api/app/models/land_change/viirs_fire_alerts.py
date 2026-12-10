@@ -1,9 +1,10 @@
-from typing import List, Literal
+from typing import List, Literal, Optional
 
 from pydantic import Field, PrivateAttr
 
-from app.models.common.analysis import AnalyticsIn
+from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import AdminAreaOfInterest
+from app.models.common.base import Response, StrictBaseModel
 
 ANALYTICS_NAME = "viirs_fire_alerts"
 AlertConfidence = Literal["low", "nominal", "high"]
@@ -43,3 +44,42 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         title="Alert Confidence",
         description="Only count alerts of these confidence levels.",
     )
+
+
+class ViirsFireAlertsAnalytics(StrictBaseModel):
+    result: Optional[dict] = {  # column oriented for loading into a dataframe
+        "aoi_id": ["BRA.14", "BRA.14", "BRA.14"],
+        "aoi_type": ["admin", "admin", "admin"],
+        "alert_date": ["2026-08-10", "2026-08-10", "2026-08-11"],
+        "alert_confidence": ["high", "nominal", "high"],
+        "alert_count": [3, 5, 1],
+    }
+    metadata: Optional[dict] = None
+    message: Optional[str] = None
+    status: AnalysisStatus
+
+    model_config = {
+        "from_attributes": True,
+        "validate_by_name": True,
+    }
+
+
+class ViirsFireAlertsAnalyticsResponse(Response):
+    data: ViirsFireAlertsAnalytics
+
+
+class ViirsFireAlertsLatest(StrictBaseModel):
+    alert_date: str = Field(
+        ...,
+        description="Latest date with any fire alert, in YYYY-MM-DD format.",
+        examples=["2026-12-08"],
+    )
+    version: str = Field(
+        ...,
+        description="Version of the fire alert counts the API is serving.",
+        examples=["v20261208"],
+    )
+
+
+class ViirsFireAlertsLatestResponse(Response):
+    data: ViirsFireAlertsLatest
