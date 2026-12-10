@@ -49,6 +49,29 @@ class TestViirsFireAlertsAnalyticsIn:
 
         assert analytics_in.alert_confidence == ["low", "nominal"]
 
+    @pytest.mark.parametrize(
+        "levels",
+        [
+            ["high", "nominal"],
+            ["nominal", "high"],
+            ["high", "nominal", "high"],
+            ["nominal", "nominal", "high"],
+        ],
+    )
+    def test_confidence_levels_are_one_of_each_from_low_to_high(self, levels):
+        assert make_request(alert_confidence=levels).alert_confidence == [
+            "nominal",
+            "high",
+        ]
+
+    def test_the_same_confidence_levels_in_any_order_share_a_thumbprint(self):
+        thumbprints = {
+            make_request(alert_confidence=levels).thumbprint()
+            for levels in (["high", "low"], ["low", "high"], ["low", "high", "low"])
+        }
+
+        assert len(thumbprints) == 1
+
     def test_rejects_an_unknown_confidence_level(self):
         # "highest" is an integrated alerts level, not a VIIRS one.
         with pytest.raises(ValidationError):

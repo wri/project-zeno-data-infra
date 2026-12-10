@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import ClassVar, List, Literal, Optional
+from typing import ClassVar, List, Literal, Optional, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
@@ -9,6 +9,7 @@ from app.models.common.base import Response, StrictBaseModel
 
 ANALYTICS_NAME = "viirs_fire_alerts"
 AlertConfidence = Literal["low", "nominal", "high"]
+CONFIDENCE_ORDER: tuple[AlertConfidence, ...] = get_args(AlertConfidence)
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
 DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
 # Custom areas come with PZB-1634.
@@ -64,6 +65,16 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         if isinstance(aoi, dict) and aoi.get("type", "admin") != "admin":
             raise ValueError(ONLY_ADMIN_AREAS)
         return aoi
+
+    @field_validator("alert_confidence", mode="after")
+    @classmethod
+    def one_of_each_confidence_in_order(
+        cls, levels: List[AlertConfidence]
+    ) -> List[AlertConfidence]:
+        # The levels are a set: order and repeats don't change the counts. So
+        # write them one way, and requests for the same counts share a
+        # thumbprint and a cached result.
+        return [level for level in CONFIDENCE_ORDER if level in levels]
 
     @field_validator("start_date", "end_date", mode="after")
     @classmethod
