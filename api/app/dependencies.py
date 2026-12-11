@@ -59,19 +59,32 @@ def predefined_aoi_uris() -> dict[str, str]:
     vectors = "s3://lcl-analytics/vectors/aois"
     return {
         "admin": f"{vectors}/gadm/v4.1.85/aois.parquet",
-        "key_biodiversity_area": f"{vectors}/kba/v20240904/aois.parquet",
-        "protected_area": f"{vectors}/wdpa/v202512/aois.parquet",
+        "key_biodiversity_area": f"{vectors}/kba/v20240904.1/aois.parquet",
+        "protected_area": f"{vectors}/wdpa/v202512.1/aois.parquet",
         # Must be the Landmark release in pipelines/aois/sources.py, which is
         # the release Zeno ingests.
-        "indigenous_land": f"{vectors}/landmark/v20250625/aois.parquet",
+        "indigenous_land": f"{vectors}/landmark/v20250625.1/aois.parquet",
     }
+
+
+def predefined_aoi_row_group_uris() -> dict[str, str]:
+    """The index of the row group holding each id, for the AOI datasets whose
+    GeoParquet is sorted spatially rather than by id."""
+    row_groups: dict[str, str] = {}
+    for aoi_type, uri in predefined_aoi_uris().items():
+        if aoi_type != "admin":
+            row_groups[aoi_type] = uri.replace("aois.parquet", "aoi_row_groups.parquet")
+    return row_groups
 
 
 def get_aoi_geometry_repository() -> AoiGeometryRepository:
     """Geometries for predefined AOIs and for stored custom AOIs."""
     repositories: dict[str, AoiGeometryRepository] = {}
+    row_groups = predefined_aoi_row_group_uris()
     for aoi_type, uri in predefined_aoi_uris().items():
-        repositories[aoi_type] = GeoParquetAoiGeometryRepository(uri)
+        repositories[aoi_type] = GeoParquetAoiGeometryRepository(
+            uri, row_groups.get(aoi_type)
+        )
     repositories["custom_aoi"] = get_custom_aoi_repository()
     return AoiTypeRoutingGeometryRepository(repositories)
 

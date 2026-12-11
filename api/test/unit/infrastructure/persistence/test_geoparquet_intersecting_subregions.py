@@ -1,10 +1,12 @@
 import geopandas as gpd
+import pyarrow.parquet as pq
 import pytest
 from shapely.geometry import MultiPolygon, box
 
 from app.infrastructure.persistence.geoparquet_intersecting_subregions import (
     GeoParquetIntersectingSubregions,
     hemisphere_bounds,
+    overlapping_row_groups,
 )
 
 
@@ -73,3 +75,16 @@ async def test_keeps_areas_inside_a_parent_across_the_antimeridian(tmp_path):
     ).within(parent)
 
     assert sorted(subregion.aoi_id for subregion in subregions) == ["east", "west"]
+
+
+def test_only_row_groups_near_the_parent_are_chosen(tmp_path):
+    uri = str(tmp_path / "wdpa.parquet")
+    gpd.GeoDataFrame(
+        {"aoi_id": ["near", "far"], "name": ["Near", "Far"], "area_ha": [1.0, 2.0]},
+        geometry=[box(1, 1, 2, 2), box(50, 50, 51, 51)],
+        crs="EPSG:4326",
+    ).to_parquet(uri, write_covering_bbox=True, row_group_size=1)
+
+    metadata = pq.ParquetFile(uri).metadata
+
+    assert overlapping_row_groups(metadata, [(0, 0, 10, 10)]) == [0]

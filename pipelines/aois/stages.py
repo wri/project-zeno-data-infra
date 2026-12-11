@@ -1,12 +1,13 @@
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from geopandas.io.arrow import _geopandas_to_arrow
-from pyproj import Geod
-
 from pipelines.aois.aoi_source import AoiSource
+from pipelines.prefect_flows.tile_stages import hilbert_index
+from pyproj import Geod
 
 
 def normalize(features: gpd.GeoDataFrame, source: AoiSource) -> gpd.GeoDataFrame:
@@ -69,21 +70,41 @@ def with_area_ha(features: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
 
 def write_geoparquet(
-    features: gpd.GeoDataFrame, uri: str, row_group_bytes: int = 8 * 2**20
+    features: gpd.GeoDataFrame,
+    uri: str,
+    row_groups_uri: str,
+    row_group_bytes: int = 2 * 2**20,
 ) -> str:
-    """Sorted by id in row groups of roughly `row_group_bytes` of geometry, so
-    reading a few ids only downloads the row groups whose id range can contain
-    them, whether the features are small parcels or whole countries."""
+    """Sorted along a Hilbert curve by each feature's bounding box center, in
+    row groups of roughly `row_group_bytes` of geometry, so reading the
+    features in a bounding box only downloads the row groups near it. A
+    second file maps each id to its row group, for reading features by id."""
     table = _geopandas_to_arrow(
-        features.sort_values("aoi_id"), index=False, write_covering_bbox=True
+        features.iloc[spatial_order(features)], index=False, write_covering_bbox=True
     )
     sizes = pc.binary_length(table["geometry"]).to_numpy()
     starts = row_group_starts(sizes, row_group_bytes)
     ends = starts[1:] + [len(table)]
+    row_groups = np.zeros(len(table), dtype=np.int32)
     with pq.ParquetWriter(uri, table.schema) as writer:
-        for start, end in zip(starts, ends):
+        for group, (start, end) in enumerate(zip(starts, ends)):
             writer.write_table(table.slice(start, end - start))
+            row_groups[start:end] = group
+    index = pa.table({"aoi_id": table["aoi_id"], "row_group": row_groups})
+    pq.write_table(index.sort_by("aoi_id"), row_groups_uri)
     return uri
+
+
+def spatial_order(features: gpd.GeoDataFrame, order: int = 16) -> np.ndarray:
+    """Row positions in Hilbert curve order of each bounding box's center, on
+    a 2**order cell grid over longitude and latitude."""
+    bounds = features.geometry.bounds
+    cells = (1 << order) - 1
+    longitude = (bounds.minx + bounds.maxx) / 2
+    latitude = (bounds.miny + bounds.maxy) / 2
+    columns = np.round((longitude + 180) / 360 * cells)
+    rows = np.round((latitude + 90) / 180 * cells)
+    return np.argsort(hilbert_index(columns, rows, order), kind="stable")
 
 
 def row_group_starts(sizes: np.ndarray, row_group_bytes: int) -> list[int]:

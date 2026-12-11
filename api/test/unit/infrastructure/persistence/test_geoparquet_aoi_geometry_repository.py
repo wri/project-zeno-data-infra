@@ -1,4 +1,6 @@
 import geopandas as gpd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from shapely.geometry import box
 
@@ -46,3 +48,47 @@ async def test_bounds_are_read_without_geometries(geoparquet_uri):
     bounds = await repository.bounds(ProtectedAreaOfInterest(ids=["3", "1"]))
 
     assert bounds == [(0, 0, 3, 3), (0, 0, 1, 1)]
+
+
+@pytest.fixture
+def indexed_geoparquet(tmp_path):
+    uri = str(tmp_path / "aois.parquet")
+    gpd.GeoDataFrame(
+        {"aoi_id": ["2", "3", "1"], "area_ha": [20.0, 30.0, 10.0]},
+        geometry=[box(0, 0, 2, 2), box(0, 0, 3, 3), box(0, 0, 1, 1)],
+        crs="EPSG:4326",
+    ).to_parquet(uri, write_covering_bbox=True, row_group_size=1)
+    index_uri = str(tmp_path / "aoi_row_groups.parquet")
+    pq.write_table(
+        pa.table({"aoi_id": ["1", "2", "3"], "row_group": [2, 0, 1]}), index_uri
+    )
+    return uri, index_uri
+
+
+@pytest.mark.asyncio
+async def test_indexed_geometries_are_returned_in_requested_order(indexed_geoparquet):
+    repository = GeoParquetAoiGeometryRepository(*indexed_geoparquet)
+
+    geometries, areas_ha = await repository.load(
+        ProtectedAreaOfInterest(ids=["3", "1"])
+    )
+
+    assert [geometry.area for geometry in geometries] == [9.0, 1.0]
+    assert areas_ha == [30.0, 10.0]
+
+
+@pytest.mark.asyncio
+async def test_ids_missing_from_the_index_raise(indexed_geoparquet):
+    repository = GeoParquetAoiGeometryRepository(*indexed_geoparquet)
+
+    with pytest.raises(ValueError, match="99"):
+        await repository.load(ProtectedAreaOfInterest(ids=["1", "99"]))
+
+
+@pytest.mark.asyncio
+async def test_indexed_bounds(indexed_geoparquet):
+    repository = GeoParquetAoiGeometryRepository(*indexed_geoparquet)
+
+    bounds = await repository.bounds(ProtectedAreaOfInterest(ids=["2"]))
+
+    assert bounds == [(0, 0, 2, 2)]

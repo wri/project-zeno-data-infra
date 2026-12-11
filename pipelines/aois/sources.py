@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pandas as pd
-
 from pipelines.aois.aoi_source import AoiSource
 from pipelines.aois.gadm import GadmSource
 from pipelines.aois.vector_file_source import VectorFileSource
@@ -22,7 +21,7 @@ def aoi_sources() -> tuple[AoiSource, ...]:
         ),
         VectorFileSource(
             source="wdpa",
-            version="v202512",
+            version="v202512.1",
             uri="s3://gfw-data-lake/wdpa_protected_areas/v202512/raw/"
             "WDPA_Dec2025_Public.gdb.zip",
             layer="WDPA_poly_Dec2025",
@@ -30,7 +29,7 @@ def aoi_sources() -> tuple[AoiSource, ...]:
         ),
         VectorFileSource(
             source="kba",
-            version="v20240904",
+            version="v20240904.1",
             uri="s3://gfw-data-lake/birdlife_key_biodiversity_areas/v20240904/raw/"
             "KBAsGlobal_2024_September_03_POL.zip",
             id_column="sitrecid",
@@ -43,7 +42,7 @@ def aoi_sources() -> tuple[AoiSource, ...]:
             # releases, so both must read the same one for an id to name the
             # same area. The API reads this release's GeoParquet
             # (api/app/dependencies.py), so change both together.
-            version="v20250625",
+            version="v20250625.1",
             uri="s3://gfw-data-lake/landmark_ip_lc_and_indicative_poly/v20250625/"
             "vector/epsg-4326/default.ndjson",
             id_column="landmark_id",

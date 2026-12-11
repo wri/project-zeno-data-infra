@@ -4,21 +4,23 @@ from functools import reduce
 from typing import List, Tuple
 
 import pyarrow.compute as compute
-import pyarrow.dataset as dataset
 import shapely
 from shapely.geometry.base import BaseGeometry
 
 from app.domain.models.aoi_subregion import AoiSubregion
 from app.domain.repositories.aoi_subregions import IntersectingSubregions
+from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
+    open_parquet,
+)
 
 
 class GeoParquetIntersectingSubregions(IntersectingSubregions):
     """Reads one type of AOI from a GeoParquet with `aoi_id`, `area_ha`, a
-    name column, `geometry` and a `bbox` covering column. Rows are pruned by
-    bounding box first, one box per hemisphere so a parent across the
-    antimeridian doesn't span the whole globe. An AOI counts as inside when
-    a point within it lies inside the parent, so neighbors that only share a
-    border are left out."""
+    name column, `geometry` and a `bbox` covering column. Row groups, then
+    rows, are pruned by bounding box first, one box per hemisphere so a
+    parent across the antimeridian doesn't span the whole globe. An AOI counts
+    as inside when a point within it lies inside the parent, so neighbors that
+    only share a border are left out."""
 
     def __init__(
         self,
@@ -38,13 +40,13 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
         )
 
     def _read(self, geometry: BaseGeometry) -> List[AoiSubregion]:
-        overlapping = reduce(
-            operator.or_, map(overlaps_bounds, hemisphere_bounds(geometry))
-        )
-        table = dataset.dataset(self.uri, format="parquet").to_table(
-            columns=["aoi_id", "area_ha", self.name_column, "geometry"],
-            filter=overlapping,
-        )
+        bounds = hemisphere_bounds(geometry)
+        parquet_file = open_parquet(self.uri)
+        row_groups = overlapping_row_groups(parquet_file.metadata, bounds)
+        table = parquet_file.read_row_groups(
+            row_groups,
+            columns=["aoi_id", "area_ha", self.name_column, "geometry", "bbox"],
+        ).filter(reduce(operator.or_, map(overlaps_bounds, bounds)))
 
         shapely.prepare(geometry)
         subregions = []
@@ -82,4 +84,31 @@ def overlaps_bounds(bounds: Bounds) -> compute.Expression:
         & (compute.field("bbox", "xmax") >= xmin)
         & (compute.field("bbox", "ymin") <= ymax)
         & (compute.field("bbox", "ymax") >= ymin)
+    )
+
+
+def overlapping_row_groups(metadata, bounds: List[Bounds]) -> List[int]:
+    """The row groups whose `bbox` statistics overlap any of the bounds."""
+    columns = [metadata.schema.column(i).path for i in range(metadata.num_columns)]
+    edges = {
+        edge: columns.index(f"bbox.{edge}") for edge in ("xmin", "ymin", "xmax", "ymax")
+    }
+    overlapping = []
+    for group in range(metadata.num_row_groups):
+        row_group = metadata.row_group(group)
+        extent = {
+            edge: row_group.column(column).statistics for edge, column in edges.items()
+        }
+        if any(extent_overlaps(extent, box) for box in bounds):
+            overlapping.append(group)
+    return overlapping
+
+
+def extent_overlaps(extent, bounds: Bounds) -> bool:
+    xmin, ymin, xmax, ymax = bounds
+    return (
+        extent["xmin"].min <= xmax
+        and extent["xmax"].max >= xmin
+        and extent["ymin"].min <= ymax
+        and extent["ymax"].max >= ymin
     )

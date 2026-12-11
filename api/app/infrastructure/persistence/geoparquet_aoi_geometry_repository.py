@@ -1,5 +1,10 @@
 import asyncio
+from functools import lru_cache
+from typing import List, Optional
 
+import pyarrow as pa
+import pyarrow.compute as compute
+import pyarrow.fs as filesystems
 import pyarrow.parquet as parquet
 import shapely
 
@@ -11,10 +16,17 @@ from app.domain.repositories.aoi_geometry_repository import (
 
 class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
     """Reads AOI geometries from a GeoParquet with `aoi_id`, `area_ha`,
-    `geometry` and `bbox` columns."""
+    `geometry` and `bbox` columns. When the file comes with an index of the
+    row group holding each id, only those row groups are read."""
 
-    def __init__(self, uri: str, timeout_seconds: float = 60):
+    def __init__(
+        self,
+        uri: str,
+        row_groups_uri: Optional[str] = None,
+        timeout_seconds: float = 60,
+    ):
         self.uri = uri
+        self.row_groups_uri = row_groups_uri
         self.timeout_seconds = timeout_seconds
 
     async def load(self, aoi):
@@ -28,9 +40,7 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         )
 
     def read_bounds(self, aoi_ids):
-        table = parquet.read_table(
-            self.uri, columns=["aoi_id", "bbox"], filters=[("aoi_id", "in", aoi_ids)]
-        )
+        table = self.read_rows(aoi_ids, ["aoi_id", "bbox"])
         boxes = {row["aoi_id"]: row["bbox"] for row in table.to_pylist()}
         missing = [aoi_id for aoi_id in aoi_ids if aoi_id not in boxes]
         if missing:
@@ -42,11 +52,7 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         return bounds
 
     def _read(self, aoi_ids):
-        table = parquet.read_table(
-            self.uri,
-            columns=["aoi_id", "area_ha", "geometry"],
-            filters=[("aoi_id", "in", aoi_ids)],
-        )
+        table = self.read_rows(aoi_ids, ["aoi_id", "area_ha", "geometry"])
         rows = {row["aoi_id"]: row for row in table.to_pylist()}
 
         missing = [aoi_id for aoi_id in aoi_ids if aoi_id not in rows]
@@ -56,3 +62,26 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         geometries = [shapely.from_wkb(rows[aoi_id]["geometry"]) for aoi_id in aoi_ids]
         areas_ha = [rows[aoi_id]["area_ha"] for aoi_id in aoi_ids]
         return geometries, areas_ha
+
+    def read_rows(self, aoi_ids: List[str], columns: List[str]) -> pa.Table:
+        if self.row_groups_uri is None:
+            return parquet.read_table(
+                self.uri, columns=columns, filters=[("aoi_id", "in", aoi_ids)]
+            )
+        index = row_group_index(self.row_groups_uri)
+        listed = index.filter(compute.is_in(index["aoi_id"], pa.array(aoi_ids)))
+        row_groups = sorted(set(listed["row_group"].to_pylist()))
+        table = open_parquet(self.uri).read_row_groups(row_groups, columns=columns)
+        return table.filter(compute.is_in(table["aoi_id"], pa.array(aoi_ids)))
+
+
+@lru_cache(maxsize=None)
+def row_group_index(uri: str) -> pa.Table:
+    """The id to row group index of a pinned AOI file, read once per process."""
+    return parquet.read_table(uri)
+
+
+def open_parquet(uri: str) -> parquet.ParquetFile:
+    """A Parquet file by local path or by URI, such as s3://bucket/key."""
+    filesystem, path = filesystems.FileSystem.from_uri(uri)
+    return parquet.ParquetFile(path, filesystem=filesystem)
