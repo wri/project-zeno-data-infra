@@ -11,13 +11,14 @@ from app.domain.models.aoi_subregion import AoiSubregion
 from app.domain.repositories.aoi_subregions import IntersectingSubregions
 from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
     box_edges,
+    deepest_name,
     open_parquet,
 )
 
 
 class GeoParquetIntersectingSubregions(IntersectingSubregions):
     """Reads one type of AOI from a GeoParquet with `aoi_id`, `area_ha`, a
-    name column, `geometry` and a `bbox` covering column. Row groups, then
+    name in `name_columns`, `geometry` and a `bbox` covering column. Row groups, then
     rows, are pruned by bounding box first, one box per hemisphere so a
     parent across the antimeridian doesn't span the whole globe. An AOI counts
     as inside when a point within it lies inside the parent, so neighbors that
@@ -27,12 +28,12 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
         self,
         uri: str,
         aoi_type: str,
-        name_column: str,
+        name_columns: Tuple[str, ...],
         timeout_seconds: float = 60,
     ):
         self.uri = uri
         self.aoi_type = aoi_type
-        self.name_column = name_column
+        self.name_columns = name_columns
         self.timeout_seconds = timeout_seconds
 
     async def within(self, geometry: BaseGeometry) -> List[AoiSubregion]:
@@ -46,7 +47,7 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
         row_groups = overlapping_row_groups(parquet_file.metadata, bounds)
         table = parquet_file.read_row_groups(
             row_groups,
-            columns=["aoi_id", "area_ha", self.name_column, "geometry", "bbox"],
+            columns=["aoi_id", "area_ha", *self.name_columns, "geometry", "bbox"],
         ).filter(reduce(operator.or_, map(overlaps_bounds, bounds)))
 
         shapely.prepare(geometry)
@@ -58,7 +59,7 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
                     AoiSubregion(
                         self.aoi_type,
                         row["aoi_id"],
-                        row[self.name_column],
+                        deepest_name(row, self.name_columns),
                         row["area_ha"],
                         box_edges(row["bbox"]),
                     )

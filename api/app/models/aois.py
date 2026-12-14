@@ -5,15 +5,26 @@ from pydantic import Field, TypeAdapter
 from .common.areas_of_interest import (
     GLOBAL_AOI_ID,
     AdminAreaOfInterest,
+    ConcessionAreaOfInterest,
+    ConcessionType,
     GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
+    SavedCustomAreaOfInterest,
 )
 from .common.base import Response, StrictBaseModel
 
-AoiType = Literal[
-    "admin", "key_biodiversity_area", "protected_area", "indigenous_land", "global"
+AoiType = Union[
+    Literal[
+        "admin",
+        "key_biodiversity_area",
+        "protected_area",
+        "indigenous_land",
+        "custom_aoi",
+        "global",
+    ],
+    ConcessionType,
 ]
 SearchableAoiType = Literal[
     "admin",
@@ -31,6 +42,8 @@ aoi_by_type = TypeAdapter(
             KeyBiodiversityAreaOfInterest,
             ProtectedAreaOfInterest,
             IndigenousAreaOfInterest,
+            SavedCustomAreaOfInterest,
+            ConcessionAreaOfInterest,
         ],
         Field(discriminator="type"),
     ]
@@ -68,7 +81,7 @@ class AoiSearchResponse(Response):
 class AoiSubregionOut(StrictBaseModel):
     aoi_type: AoiType
     aoi_id: str
-    name: str
+    name: Optional[str]
     bbox: Optional[List[float]] = Field(
         None, description="The AOI's bounding box as [xmin, ymin, xmax, ymax]."
     )

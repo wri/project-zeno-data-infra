@@ -10,6 +10,6 @@ class AoiSubregion:
 
     aoi_type: str
     aoi_id: str
-    name: str
+    name: Optional[str]
     area_ha: float
     bbox: Optional[BoundingBox] = None

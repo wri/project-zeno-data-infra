@@ -2,7 +2,7 @@ import asyncio
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import pyarrow as pa
 import s2sphere
@@ -141,6 +141,11 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
             [shapely.from_wkb(row["geometry"]) for row in found],
             [row["area_ha"] for row in found],
         )
+
+    async def names(self, aoi) -> List[Optional[str]]:
+        rows = await asyncio.to_thread(self.read_rows, aoi.ids, ("aoi_id", "name"))
+        by_id = {row["aoi_id"]: row["name"] for row in rows.to_pylist()}
+        return [by_id.get(aoi_id) for aoi_id in aoi.ids]
 
     def _upsert(self, aois: List[CustomAoi]) -> None:
         rows = to_arrow(aois, self.cell_level)

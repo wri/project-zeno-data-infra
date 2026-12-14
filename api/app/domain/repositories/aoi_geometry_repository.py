@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from shapely.geometry.base import BaseGeometry
 
@@ -19,6 +19,11 @@ class AoiGeometryRepository(ABC):
         loading geometries."""
         geometries, _ = await self.load(aoi)
         return [geometry.bounds for geometry in geometries]
+
+    async def names(self, aoi) -> List[Optional[str]]:
+        """Return the name of each of an AOI's features, in the order of its
+        ids. Sources without names return None for each."""
+        return [None] * len(aoi.ids)
 
 
 class AoiNotFoundError(ValueError):

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 from pipelines.aois.aoi_source import AoiSource
+from pipelines.aois.concession_source import ConcessionSource
 from pipelines.aois.gadm import GadmSource
 from pipelines.aois.vector_file_source import VectorFileSource
 from pipelines.globals import ANALYTICS_BUCKET
@@ -48,6 +49,52 @@ def aoi_sources() -> tuple[AoiSource, ...]:
             id_column="landmark_id",
             # Esri-computed in the source projection, so stale after reprojecting
             dropped_columns=("shape_length", "shape_area"),
+        ),
+        *concession_sources(),
+    )
+
+
+def concession_sources() -> tuple[ConcessionSource, ...]:
+    """The GFW concession datasets, as the Data API exports them. `gfw_fid` is
+    the id GFW's concession map tiles carry."""
+    exports = "s3://gfw-data-lake"
+    ndjson = "vector/epsg-4326/default.ndjson"
+    return (
+        ConcessionSource(
+            source="oil_palm",
+            version="v2025.1",
+            uri=f"{exports}/gfw_oil_palm/v2025/{ndjson}",
+            id_column="gfw_fid",
+        ),
+        ConcessionSource(
+            source="rspo_oil_palm",
+            version="v2025.1",
+            uri=f"{exports}/rspo_oil_palm/v2025/{ndjson}",
+            id_column="gfw_fid",
+            # The contract id is a membership number shared by many parcels.
+            contract_id_in_name=False,
+        ),
+        ConcessionSource(
+            source="logging",
+            version="v2025.1",
+            uri=f"{exports}/gfw_managed_forests/v2025/{ndjson}",
+            id_column="gfw_fid",
+        ),
+        ConcessionSource(
+            source="mining",
+            version="v2025.1",
+            uri=f"{exports}/gfw_mining_concessions/v2025/{ndjson}",
+            id_column="gfw_fid",
+            # "Yukon Territory" is the concession name of 21,603 Yukon claims.
+            name_markers=frozenset(
+                {"Yukon Territory", "REFER TO LOT TABLE", "Not found"}
+            ),
+        ),
+        ConcessionSource(
+            source="wood_fiber",
+            version="v2025.1",
+            uri=f"{exports}/gfw_wood_fiber/v2025/{ndjson}",
+            id_column="gfw_fid",
         ),
     )
 
