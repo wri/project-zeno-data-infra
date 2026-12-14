@@ -34,7 +34,7 @@ def test_dashboard_areas_without_precomputed_results_get_their_own_sources():
         "indigenous_land": ("BRA1038",),
     }
     assert sources["admin_subdistrict"].aoi_type == "admin"
-    assert sources["protected_area"].uri.endswith("/wdpa/v202512/aois.parquet")
+    assert sources["protected_area"].uri.endswith("/wdpa/v202512.1/aois.parquet")
 
 
 def test_other_areas_are_left_out():
