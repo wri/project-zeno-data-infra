@@ -181,8 +181,9 @@ def run_viirs_fire_alerts_update(
 ) -> list[str]:
     # version and is_latest aren't used: each run appends NOAA-20 VIIRS alerts
     # from the newest stored day on that aren't already stored, then counts the
-    # last year of alerts by admin area as version v<newest alert date> and marks
-    # it latest. overwrite recomputes the counts even if that version exists.
+    # year of alerts ending on the last complete day (the day before the newest
+    # alert date) by admin area as version v<that day> and marks it latest.
+    # overwrite recomputes the counts even if that version exists.
     count, counts_uri = viirs_fire_alerts_flow.viirs_fire_alerts_flow(
         source="VIIRS_NOAA20_NRT",
         catalog_name="aois",

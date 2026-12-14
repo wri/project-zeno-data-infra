@@ -141,6 +141,13 @@ def test_finest_units_are_read_from_geoparquet_and_limited_to_a_bbox(tmp_path):
     assert list(in_box.aoi_id) == ["BBB"]
 
 
+def test_last_complete_day_is_the_day_before_the_newest_alert_date():
+    assert admin_counts.last_complete_day(NOV_20) == datetime.date(2026, 11, 19)
+    assert admin_counts.last_complete_day(datetime.date(2026, 3, 1)) == (
+        datetime.date(2026, 2, 28)
+    )
+
+
 def test_window_start():
     assert admin_counts.window_start(NOV_20) == datetime.date(2025, 11, 21)
 

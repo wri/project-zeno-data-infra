@@ -86,10 +86,13 @@ def run_flow(gadm_uri, overwrite=False):
         )
 
 
-def test_counts_are_written_as_the_newest_alert_date_version(
+def test_counts_are_written_as_the_last_complete_day_version(
     catalog, outputs, gadm_uri
 ):
-    append_alerts(catalog, (0.5, 0.5, 19), (1.5, 1.5, 20), (10.5, 0.5, 20))
+    # The 21st is the newest alert date, still partial, so it isn't counted.
+    append_alerts(
+        catalog, (0.5, 0.5, 19), (1.5, 1.5, 20), (10.5, 0.5, 20), (0.5, 0.5, 21)
+    )
 
     uri = run_flow(gadm_uri)
 
@@ -104,7 +107,7 @@ def test_counts_are_written_as_the_newest_alert_date_version(
 
 
 def test_an_existing_version_is_only_marked_latest(catalog, outputs, gadm_uri):
-    append_alerts(catalog, (0.5, 0.5, 20))
+    append_alerts(catalog, (0.5, 0.5, 20), (0.5, 0.5, 21))
     uri = run_flow(gadm_uri)
     pd.DataFrame({"marker": [1]}).to_parquet(uri)
 
@@ -115,13 +118,31 @@ def test_an_existing_version_is_only_marked_latest(catalog, outputs, gadm_uri):
 
 
 def test_overwrite_recomputes_an_existing_version(catalog, outputs, gadm_uri):
-    append_alerts(catalog, (0.5, 0.5, 20))
+    append_alerts(catalog, (0.5, 0.5, 20), (0.5, 0.5, 21))
     uri = run_flow(gadm_uri)
     pd.DataFrame({"marker": [1]}).to_parquet(uri)
 
     run_flow(gadm_uri, overwrite=True)
 
     assert "alert_count" in pd.read_parquet(uri).columns
+
+
+def test_the_newest_alert_date_is_left_out_until_a_later_day_arrives(
+    catalog, outputs, gadm_uri
+):
+    append_alerts(catalog, (0.5, 0.5, 20), (0.5, 0.5, 21))
+    first = pd.read_parquet(run_flow(gadm_uri))
+    append_alerts(catalog, (1.5, 1.5, 21), (0.5, 0.5, 22))  # late 21st, then 22nd
+    os.makedirs(outputs["dir"] / "v20261121")
+
+    second = pd.read_parquet(run_flow(gadm_uri))
+
+    assert outputs["latest"] == ["v20261120", "v20261121"]
+    assert set(first.alert_date.astype(str)) == {"2026-11-20"}
+    # The 21st is counted once complete, with its late alert, and the 22nd waits.
+    country = second[second.aoi_id == "AAA"]
+    by_day = country.groupby(country.alert_date.astype(str)).alert_count.sum()
+    assert by_day.to_dict() == {"2026-11-20": 1, "2026-11-21": 2}
 
 
 def test_an_empty_table_writes_nothing(catalog, outputs, gadm_uri):
