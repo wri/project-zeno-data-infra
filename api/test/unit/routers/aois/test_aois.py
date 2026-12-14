@@ -55,20 +55,19 @@ class FakeGeometryRepository:
 
 
 class FakeListSubregions:
-    def __init__(self):
-        self.requests = []
-
-    async def within(self, parent, area_type, level, limit):
+    async def within(self, parent, area_type, level, limit, offset=0):
         if parent.type == "global":
-            self.requests.append(("global", area_type, level, limit))
             return Subregions(
-                total=1, subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)]
+                total=1,
+                subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)],
+                next_offset=None,
             )
         if parent.ids != ["IDN"]:
             raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
-        self.requests.append((parent.type, parent.ids, area_type, level, limit))
         return Subregions(
-            total=34, subregions=[AoiSubregion("admin", "IDN.24", "Papua", 3.2e7)]
+            total=34,
+            subregions=[AoiSubregion("admin", "IDN.24", "Papua", 3.2e7)],
+            next_offset=offset + limit,
         )
 
 
@@ -162,15 +161,16 @@ def test_search_can_be_limited_to_custom_aois(name_index):
     assert name_index.searches[0][1] == ["custom_aoi"]
 
 
-def test_subregions_are_listed_with_their_total(name_index):
+def test_subregions_are_listed_a_page_at_a_time(name_index):
     response = client.get(
         "/v0/aois/admin/IDN/subregions",
-        params={"type": "admin", "level": 1, "limit": 1},
+        params={"type": "admin", "level": 1, "limit": 1, "offset": 5},
         headers=ADMIN,
     )
 
     assert response.status_code == 200
     assert response.json()["total"] == 34
+    assert response.json()["next_offset"] == 6
     assert response.json()["data"] == [
         {"aoi_type": "admin", "aoi_id": "IDN.24", "name": "Papua"}
     ]

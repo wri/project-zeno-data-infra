@@ -64,15 +64,28 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         return geometries, areas_ha
 
     def read_rows(self, aoi_ids: List[str], columns: List[str]) -> pa.Table:
+        parquet_file = open_parquet(self.uri)
         if self.row_groups_uri is None:
-            return parquet.read_table(
-                self.uri, columns=columns, filters=[("aoi_id", "in", aoi_ids)]
-            )
-        index = row_group_index(self.row_groups_uri)
-        listed = index.filter(compute.is_in(index["aoi_id"], pa.array(aoi_ids)))
-        row_groups = sorted(set(listed["row_group"].to_pylist()))
-        table = open_parquet(self.uri).read_row_groups(row_groups, columns=columns)
+            row_groups = row_groups_spanning(parquet_file.metadata, aoi_ids)
+        else:
+            index = row_group_index(self.row_groups_uri)
+            listed = index.filter(compute.is_in(index["aoi_id"], pa.array(aoi_ids)))
+            row_groups = sorted(set(listed["row_group"].to_pylist()))
+        table = parquet_file.read_row_groups(row_groups, columns=columns)
         return table.filter(compute.is_in(table["aoi_id"], pa.array(aoi_ids)))
+
+
+def row_groups_spanning(metadata, aoi_ids: List[str]) -> List[int]:
+    """The row groups whose `aoi_id` range covers any of the ids. Selective in
+    a file sorted by id."""
+    names = [metadata.schema.column(i).path for i in range(metadata.num_columns)]
+    column = names.index("aoi_id")
+    spanning = []
+    for group in range(metadata.num_row_groups):
+        statistics = metadata.row_group(group).column(column).statistics
+        if any(statistics.min <= aoi_id <= statistics.max for aoi_id in aoi_ids):
+            spanning.append(group)
+    return spanning
 
 
 @lru_cache(maxsize=None)
@@ -84,4 +97,5 @@ def row_group_index(uri: str) -> pa.Table:
 def open_parquet(uri: str) -> parquet.ParquetFile:
     """A Parquet file by local path or by URI, such as s3://bucket/key."""
     filesystem, path = filesystems.FileSystem.from_uri(uri)
-    return parquet.ParquetFile(path, filesystem=filesystem)
+    # Fetches the byte ranges of a read together, rather than one at a time.
+    return parquet.ParquetFile(path, filesystem=filesystem, pre_buffer=True)

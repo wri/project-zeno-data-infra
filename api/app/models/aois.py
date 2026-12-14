@@ -73,6 +73,9 @@ class AoiSubregionOut(StrictBaseModel):
 
 class AoiSubregionsResponse(Response):
     total: int = Field(..., description="How many subregions there are in all.")
+    next_offset: Optional[int] = Field(
+        None, description="The offset of the next page; null on the last page."
+    )
     data: List[AoiSubregionOut]
 
 

@@ -21,9 +21,9 @@ class FakeAdminSubregions:
     async def within(self, parent_id, level):
         self.requests.append((parent_id, level))
         return [
+            AoiSubregion("admin", "IDN.3", "Banten", 20.0),
             AoiSubregion("admin", "IDN.1", "Aceh", 10.0),
             AoiSubregion("admin", "IDN.2", "Bali", 30.0),
-            AoiSubregion("admin", "IDN.3", "Banten", 20.0),
         ]
 
 
@@ -50,16 +50,40 @@ def list_subregions(admin=None, intersecting=None):
 
 
 @pytest.mark.asyncio
-async def test_admin_subregions_default_to_the_next_level_largest_first():
+async def test_admin_subregions_default_to_the_next_level():
     admin = FakeAdminSubregions()
 
-    result = await list_subregions(admin=admin).within(
-        AdminAreaOfInterest(ids=["IDN"]), "admin", level=None, limit=2
+    await list_subregions(admin=admin).within(
+        AdminAreaOfInterest(ids=["IDN"]), "admin", level=None, limit=50
     )
 
     assert admin.requests == [("IDN", 1)]
-    assert result.total == 3
-    assert [subregion.name for subregion in result.subregions] == ["Bali", "Banten"]
+
+
+@pytest.mark.asyncio
+async def test_pages_follow_id_order_and_end_without_a_next_offset():
+    listing = list_subregions()
+    idn = AdminAreaOfInterest(ids=["IDN"])
+
+    first = await listing.within(idn, "admin", level=None, limit=2)
+    last = await listing.within(
+        idn, "admin", level=None, limit=2, offset=first.next_offset
+    )
+
+    assert first.total == last.total == 3
+    assert [area.aoi_id for area in first.subregions] == ["IDN.1", "IDN.2"]
+    assert [area.aoi_id for area in last.subregions] == ["IDN.3"]
+    assert last.next_offset is None
+
+
+@pytest.mark.asyncio
+async def test_an_offset_past_the_end_is_an_empty_page():
+    result = await list_subregions().within(
+        AdminAreaOfInterest(ids=["IDN"]), "admin", level=None, limit=2, offset=10
+    )
+
+    assert result.subregions == []
+    assert result.next_offset is None
 
 
 @pytest.mark.asyncio

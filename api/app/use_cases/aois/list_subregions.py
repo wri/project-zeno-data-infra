@@ -18,14 +18,17 @@ class UnsupportedSubregionsError(ValueError):
 
 @dataclass(frozen=True)
 class Subregions:
-    """The largest subregions of an AOI, and how many it has in all."""
+    """One page of an AOI's subregions, how many it has in all, and where the
+    next page starts (None on the last page)."""
 
     total: int
     subregions: List[AoiSubregion]
+    next_offset: Optional[int]
 
 
 class ListSubregions:
-    """Lists the AOIs of a type that lie within an AOI, largest first. Admin
+    """Lists the AOIs of a type that lie within an AOI, a page at a time in id
+    order. Admin
     areas below an admin area are found by their ids; other types by their
     geometry."""
 
@@ -40,14 +43,24 @@ class ListSubregions:
         self.geometries = geometries
 
     async def within(
-        self, parent, area_type: str, level: Optional[int], limit: int
+        self,
+        parent,
+        area_type: str,
+        level: Optional[int],
+        limit: int,
+        offset: int = 0,
     ) -> Subregions:
         if area_type == "admin":
             found = await self.admin_within(parent, level)
         else:
             found = await self.intersecting_within(parent, area_type)
-        largest_first = sorted(found, key=lambda area: area.area_ha, reverse=True)
-        return Subregions(total=len(found), subregions=largest_first[:limit])
+        in_order = sorted(found, key=lambda area: area.aoi_id)
+        end = offset + limit
+        return Subregions(
+            total=len(found),
+            subregions=in_order[offset:end],
+            next_offset=end if end < len(found) else None,
+        )
 
     async def admin_within(self, parent, level: Optional[int]) -> List[AoiSubregion]:
         if parent.covers_globe():
@@ -75,4 +88,6 @@ class ListSubregions:
                 f"Subregions of type {area_type} can't be listed for this area"
             )
         geometries, _ = await self.geometries.load(parent)
-        return await self.intersecting[area_type].within(unary_union(geometries))
+        # Merging a single, possibly very detailed, geometry only costs time.
+        area = geometries[0] if len(geometries) == 1 else unary_union(geometries)
+        return await self.intersecting[area_type].within(area)

@@ -17,7 +17,7 @@ def geoparquet_uri(tmp_path):
         {"aoi_id": ["1", "2", "3"], "area_ha": [10.0, 20.0, 30.0]},
         geometry=[box(0, 0, 1, 1), box(0, 0, 2, 2), box(0, 0, 3, 3)],
         crs="EPSG:4326",
-    ).to_parquet(uri, write_covering_bbox=True)
+    ).to_parquet(uri, write_covering_bbox=True, row_group_size=1)
     return uri
 
 

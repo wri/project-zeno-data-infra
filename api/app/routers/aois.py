@@ -119,9 +119,10 @@ async def get_aoi(
     response_model=AoiSubregionsResponse,
     summary="List the AOIs within an AOI",
     description=(
-        "The AOIs of `type` that lie within this AOI, largest first, up to "
-        "`limit`, with how many there are in all. Admin subregions are those at "
-        "`level` (default: the next level down); the world (`global/global`) "
+        "The AOIs of `type` that lie within this AOI, in id order, a page of "
+        "`limit` at a time from `offset`, with how many there are in all and the "
+        "`next_offset` to ask for (null on the last page). Admin subregions are "
+        "those at `level` (default: the next level down); the world (`global/global`) "
         "lists countries. Other types are those whose area lies inside this AOI, so "
         "neighbors that only share a border are left out."
     ),
@@ -132,6 +133,7 @@ async def list_subregions(
     type: AoiType = Query("admin"),
     level: Optional[int] = Query(None, ge=0, le=2),
     limit: int = Query(50, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     subregions: ListSubregions = Depends(get_list_subregions),
 ):
     try:
@@ -139,13 +141,14 @@ async def list_subregions(
     except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
     try:
-        found = await subregions.within(parent, type, level, limit)
+        found = await subregions.within(parent, type, level, limit, offset)
     except AoiNotFoundError:
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     except UnsupportedSubregionsError as error:
         raise HTTPException(status_code=422, detail=str(error))
     return AoiSubregionsResponse(
         total=found.total,
+        next_offset=found.next_offset,
         data=[
             AoiSubregionOut(aoi_type=area.aoi_type, aoi_id=area.aoi_id, name=area.name)
             for area in found.subregions
