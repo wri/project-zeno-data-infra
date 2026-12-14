@@ -69,6 +69,9 @@ class AoiSubregionOut(StrictBaseModel):
     aoi_type: AoiType
     aoi_id: str
     name: str
+    bbox: Optional[List[float]] = Field(
+        None, description="The AOI's bounding box as [xmin, ymin, xmax, ymax]."
+    )
 
 
 class AoiSubregionsResponse(Response):

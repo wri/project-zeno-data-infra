@@ -39,6 +39,7 @@ async def test_keeps_areas_inside_the_parent_only(protected_areas_uri):
     assert [subregion.aoi_id for subregion in subregions] == ["inside"]
     assert subregions[0].aoi_type == "protected_area"
     assert subregions[0].name == "Inside"
+    assert subregions[0].bbox == (1.0, 1.0, 2.0, 2.0)
 
 
 def test_a_parent_across_the_antimeridian_is_bounded_per_hemisphere():

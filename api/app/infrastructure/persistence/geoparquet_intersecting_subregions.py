@@ -10,6 +10,7 @@ from shapely.geometry.base import BaseGeometry
 from app.domain.models.aoi_subregion import AoiSubregion
 from app.domain.repositories.aoi_subregions import IntersectingSubregions
 from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
+    box_edges,
     open_parquet,
 )
 
@@ -59,6 +60,7 @@ class GeoParquetIntersectingSubregions(IntersectingSubregions):
                         row["aoi_id"],
                         row[self.name_column],
                         row["area_ha"],
+                        box_edges(row["bbox"]),
                     )
                 )
         return subregions

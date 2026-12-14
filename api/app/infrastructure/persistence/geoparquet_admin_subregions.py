@@ -5,6 +5,9 @@ import pyarrow.parquet as parquet
 
 from app.domain.models.aoi_subregion import AoiSubregion
 from app.domain.repositories.aoi_subregions import AdminSubregions
+from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
+    box_edges,
+)
 
 
 class GeoParquetAdminSubregions(AdminSubregions):
@@ -33,7 +36,9 @@ class GeoParquetAdminSubregions(AdminSubregions):
         if parent_id is not None:
             filters.append(("gid_0", "=", parent_id.split(".")[0]))
         table = parquet.read_table(
-            self.uri, columns=["aoi_id", "area_ha", name_column], filters=filters
+            self.uri,
+            columns=["aoi_id", "area_ha", name_column, "bbox"],
+            filters=filters,
         )
 
         prefix = f"{parent_id}." if parent_id is not None else ""
@@ -42,7 +47,11 @@ class GeoParquetAdminSubregions(AdminSubregions):
             if row["aoi_id"].startswith(prefix):
                 subregions.append(
                     AoiSubregion(
-                        "admin", row["aoi_id"], row[name_column], row["area_ha"]
+                        "admin",
+                        row["aoi_id"],
+                        row[name_column],
+                        row["area_ha"],
+                        box_edges(row["bbox"]),
                     )
                 )
         return subregions

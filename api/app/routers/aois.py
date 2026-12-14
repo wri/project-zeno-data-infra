@@ -131,7 +131,7 @@ async def list_subregions(
     aoi_type: AoiType,
     aoi_id: str,
     type: AoiType = Query("admin"),
-    level: Optional[int] = Query(None, ge=0, le=2),
+    level: Optional[int] = Query(None, ge=0, le=5),
     limit: int = Query(50, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     subregions: ListSubregions = Depends(get_list_subregions),
@@ -150,7 +150,12 @@ async def list_subregions(
         total=found.total,
         next_offset=found.next_offset,
         data=[
-            AoiSubregionOut(aoi_type=area.aoi_type, aoi_id=area.aoi_id, name=area.name)
+            AoiSubregionOut(
+                aoi_type=area.aoi_type,
+                aoi_id=area.aoi_id,
+                name=area.name,
+                bbox=area.bbox,
+            )
             for area in found.subregions
         ],
     )

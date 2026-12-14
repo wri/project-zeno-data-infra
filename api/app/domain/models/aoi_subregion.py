@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Optional
+
+from app.domain.models.aoi_match import BoundingBox
 
 
 @dataclass(frozen=True)
@@ -9,3 +12,4 @@ class AoiSubregion:
     aoi_id: str
     name: str
     area_ha: float
+    bbox: Optional[BoundingBox] = None

@@ -64,3 +64,10 @@ async def test_countries_leave_out_disputed_areas(gadm_uri):
     subregions = await GeoParquetAdminSubregions(gadm_uri).within(None, 0)
 
     assert {subregion.aoi_id for subregion in subregions} == {"IDN", "MYS"}
+
+
+@pytest.mark.asyncio
+async def test_subregions_carry_their_bounding_box(gadm_uri):
+    subregions = await GeoParquetAdminSubregions(gadm_uri).within("IDN.1", 2)
+
+    assert subregions[0].bbox == (0.0, 0.0, 1.0, 1.0)

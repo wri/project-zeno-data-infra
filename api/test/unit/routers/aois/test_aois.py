@@ -66,7 +66,11 @@ class FakeListSubregions:
             raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
         return Subregions(
             total=34,
-            subregions=[AoiSubregion("admin", "IDN.24", "Papua", 3.2e7)],
+            subregions=[
+                AoiSubregion(
+                    "admin", "IDN.24", "Papua", 3.2e7, (134.0, -9.1, 141.0, -2.6)
+                )
+            ],
             next_offset=offset + limit,
         )
 
@@ -172,8 +176,21 @@ def test_subregions_are_listed_a_page_at_a_time(name_index):
     assert response.json()["total"] == 34
     assert response.json()["next_offset"] == 6
     assert response.json()["data"] == [
-        {"aoi_type": "admin", "aoi_id": "IDN.24", "name": "Papua"}
+        {
+            "aoi_type": "admin",
+            "aoi_id": "IDN.24",
+            "name": "Papua",
+            "bbox": [134.0, -9.1, 141.0, -2.6],
+        }
     ]
+
+
+def test_admin_subregions_can_be_listed_down_to_level_five(name_index):
+    response = client.get(
+        "/v0/aois/admin/IDN/subregions", params={"level": 5}, headers=ADMIN
+    )
+
+    assert response.status_code == 200
 
 
 def test_subregions_of_an_unknown_aoi_are_not_found(name_index):
@@ -187,7 +204,7 @@ def test_the_world_lists_countries_as_its_subregions(name_index):
 
     assert response.status_code == 200
     assert response.json()["data"] == [
-        {"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil"}
+        {"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil", "bbox": None}
     ]
 
 

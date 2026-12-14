@@ -45,11 +45,7 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         missing = [aoi_id for aoi_id in aoi_ids if aoi_id not in boxes]
         if missing:
             raise AoiNotFoundError(f"AOI ids not found: {missing}")
-        bounds = []
-        for aoi_id in aoi_ids:
-            box = boxes[aoi_id]
-            bounds.append((box["xmin"], box["ymin"], box["xmax"], box["ymax"]))
-        return bounds
+        return [box_edges(boxes[aoi_id]) for aoi_id in aoi_ids]
 
     def _read(self, aoi_ids):
         table = self.read_rows(aoi_ids, ["aoi_id", "area_ha", "geometry"])
@@ -99,3 +95,8 @@ def open_parquet(uri: str) -> parquet.ParquetFile:
     filesystem, path = filesystems.FileSystem.from_uri(uri)
     # Fetches the byte ranges of a read together, rather than one at a time.
     return parquet.ParquetFile(path, filesystem=filesystem, pre_buffer=True)
+
+
+def box_edges(box):
+    """A GeoParquet `bbox` covering value as (xmin, ymin, xmax, ymax)."""
+    return (box["xmin"], box["ymin"], box["xmax"], box["ymax"])
