@@ -39,14 +39,22 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
     start_date: str = Field(
         ...,
         title="Start Date",
-        description="Must be in YYYY-MM-DD date format.",
+        description=(
+            "Must be in YYYY-MM-DD date format. The counts cover the last 365 "
+            "days; a start date before them is allowed, and the result's "
+            "metadata states first_alert_date, where the counts begin."
+        ),
         pattern=DATE_REGEX,
         examples=["2023-01-01"],
     )
     end_date: str = Field(
         ...,
         title="End Date",
-        description="Must be in YYYY-MM-DD date format.",
+        description=(
+            "Must be in YYYY-MM-DD date format, on or after start_date. An end "
+            "date after the data is allowed, and the result's metadata states "
+            "latest_alert_date, where the counts end."
+        ),
         pattern=DATE_REGEX,
         examples=["2024-12-31"],
     )
@@ -122,6 +130,14 @@ class ViirsFireAlertsLatest(StrictBaseModel):
         ...,
         description="Latest date with any fire alert, in YYYY-MM-DD format.",
         examples=["2026-12-08"],
+    )
+    first_alert_date: str = Field(
+        ...,
+        description=(
+            "First date with any fire alert, in YYYY-MM-DD format: where the "
+            "counts begin. It moves forward daily with the rolling year."
+        ),
+        examples=["2025-12-09"],
     )
     version: str = Field(
         ...,

@@ -105,6 +105,7 @@ class TestViirsFireAlertsAnalyzer:
         await make_analyzer(table).analyze(analysis)
 
         assert analysis.result == {column: [] for column in RESULT_COLUMNS}
+        assert analysis.metadata["first_alert_date"] is None
         assert analysis.metadata["latest_alert_date"] is None
 
     # 2. One row in, the same row out, with the date as YYYY-MM-DD.
@@ -249,3 +250,23 @@ class TestViirsFireAlertsAnalyzer:
         await make_analyzer(table).analyze(analysis)
 
         assert analysis.metadata["latest_alert_date"] == "2026-08-20"
+
+    # 9. A window starting before the data isn't an error: the counts begin at
+    # the first alert date, and the metadata states it.
+    @pytest.mark.asyncio
+    async def test_states_the_first_alert_date_when_the_window_starts_before_it(
+        self, tmp_path
+    ):
+        table = write_counts_table(
+            tmp_path / "counts.parquet",
+            [
+                ("BRA.14", date(2026, 8, 5), "high", 2),  # oldest in the data
+                ("BRA.14", date(2026, 8, 10), "high", 3),
+            ],
+        )
+        analysis = make_analysis(start_date="2025-01-01", end_date="2026-08-31")
+
+        await make_analyzer(table).analyze(analysis)
+
+        assert analysis.metadata["first_alert_date"] == "2026-08-05"
+        assert analysis.result["alert_count"] == [2, 3]

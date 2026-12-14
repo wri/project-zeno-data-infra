@@ -27,7 +27,6 @@ from app.models.land_change.viirs_fire_alerts import (
     ViirsFireAlertsAnalyticsResponse,
     ViirsFireAlertsLatest,
     ViirsFireAlertsLatestResponse,
-    parse_date,
 )
 from app.routers.common_analytics import create_analysis, get_analysis
 from app.use_cases.analysis.analysis_service import AnalysisService
@@ -114,21 +113,6 @@ def create_analysis_service(
     )
 
 
-def reject_start_before_the_data(
-    analytics_in: ViirsFireAlertsAnalyticsIn, date_range: AlertDateRange
-) -> None:
-    """Reject a start date before the first alert date, before an analysis is
-    created. The counts cover a rolling year, so that date moves daily."""
-    if parse_date(analytics_in.start_date) < parse_date(date_range.first):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"start_date must be on or after {date_range.first}, the first "
-                "date in the VIIRS fire alerts data."
-            ),
-        )
-
-
 @router.post(
     "/analytics",
     response_class=ORJSONResponse,
@@ -153,9 +137,12 @@ async def create(
     background_tasks: BackgroundTasks,
     service: AnalysisService = Depends(create_analysis_service),
     version: str = Depends(get_latest_viirs_fire_alerts_version),
-    date_range: AlertDateRange = Depends(get_alert_date_range),
 ):
-    reject_start_before_the_data(data, date_range)
+    # A window reaching outside the data isn't an error: the counts stop at the
+    # data's first and latest dates, and the result's metadata states both.
+    # Rolling windows built from today's date (the agent's, say) can start a
+    # day before the data, depending on how they count days and when the
+    # pipeline last ran.
     data._version = version
     return await create_analysis(
         data=data,
@@ -208,5 +195,9 @@ async def get_latest(
     version: str = Depends(get_latest_viirs_fire_alerts_version),
 ):
     return ViirsFireAlertsLatestResponse(
-        data=ViirsFireAlertsLatest(alert_date=date_range.latest, version=version)
+        data=ViirsFireAlertsLatest(
+            alert_date=date_range.latest,
+            first_alert_date=date_range.first,
+            version=version,
+        )
     )

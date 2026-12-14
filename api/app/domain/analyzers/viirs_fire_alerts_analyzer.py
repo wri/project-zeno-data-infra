@@ -1,4 +1,4 @@
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import newrelic.agent as nr_agent
 
@@ -17,8 +17,9 @@ from app.use_cases.viirs_fire_alerts.alert_date_range import (
 
 class ViirsFireAlertsAnalyzer(Analyzer):
     """Count VIIRS fire alerts by day and confidence for admin areas, from the
-    precomputed admin counts. The metadata states the latest alert date in the
-    data, so a window running past it shows where the counts stop."""
+    precomputed admin counts. The metadata states the first and latest alert
+    dates in the data, so a window reaching past either end shows where the
+    counts begin and stop."""
 
     input_model = ViirsFireAlertsAnalyticsIn
 
@@ -35,21 +36,24 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         query = self.build_precomputed_query(analytics_in, analytics_in.aoi.ids)
 
         result = await self.counts_table.execute(query)
-        latest_alert_date = await self.latest_alert_date()
+        first_alert_date, latest_alert_date = await self.alert_date_range()
 
         analysis.result = result
         analysis.metadata = {
             **analysis.metadata,
+            "first_alert_date": first_alert_date,
             "latest_alert_date": latest_alert_date,
         }
 
-    async def latest_alert_date(self) -> Optional[str]:
-        """The newest alert date in the counts, from the parquet footer like
-        integrated alerts' latest date; None if the counts are empty."""
+    async def alert_date_range(self) -> Tuple[Optional[str], Optional[str]]:
+        """The first and newest alert dates in the counts, from the parquet
+        footer like integrated alerts' latest date; Nones if the counts are
+        empty."""
         try:
-            return (await ViirsFireAlertsDateRange(self.counts_table).get()).latest
+            date_range = await ViirsFireAlertsDateRange(self.counts_table).get()
         except AlertDatesNotFound:
-            return None
+            return None, None
+        return date_range.first, date_range.latest
 
     def build_precomputed_query(
         self, analytics_in: ViirsFireAlertsAnalyticsIn, aoi_ids

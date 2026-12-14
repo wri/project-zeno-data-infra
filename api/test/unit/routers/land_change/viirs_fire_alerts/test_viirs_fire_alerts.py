@@ -1,9 +1,10 @@
 """Routes for VIIRS fire alert counts in admin areas (PZB-1633).
 
-These cover the ticket's API tests: the latest endpoint, the two 422s, the
-default confidence and the round trip. S3 is replaced through FastAPI's
-dependency overrides: the latest version, the data's date range, and an
-analysis service over a tiny counts table, with results stored in /tmp.
+These cover the ticket's API tests: the latest endpoint, the 422s, windows
+reaching past the data, the default confidence and the round trip. S3 is
+replaced through FastAPI's dependency overrides: the latest version, the data's
+date range, and an analysis service over a tiny counts table, with results
+stored in /tmp.
 Ordered for TDD.
 
 Names the router module needs (rename freely, here and there):
@@ -113,13 +114,18 @@ def stop_before_analysis():
     app.dependency_overrides[viirs_fire_alerts.create_analysis_service] = lambda: None
 
 
-# 1. GET /latest, the smallest route. AC: "returns alert_date and version".
-def test_latest_returns_alert_date_and_version(api):
+# 1. GET /latest, the smallest route. AC: "returns alert_date and version",
+# and the first date, where the counts begin.
+def test_latest_returns_alert_date_first_alert_date_and_version(api):
     response = client.get(f"{URL}/latest")
 
     assert response.status_code == 200
     assert response.json() == {
-        "data": {"alert_date": "2026-12-08", "version": VERSION},
+        "data": {
+            "alert_date": "2026-12-08",
+            "first_alert_date": "2025-12-09",
+            "version": VERSION,
+        },
         "status": "success",
     }
 
@@ -193,28 +199,23 @@ def test_analytics_request_for_a_non_admin_area_gets_422(api):
     assert ONLY_ADMIN_AREAS in response.text
 
 
-# 5. AC: "Given a start date before the first date in the data ... 422 and
-# names the first date."
-def test_analytics_request_starting_before_the_data_gets_422_naming_its_first_date(
+# 5. A start date before the data isn't an error: rolling windows built from
+# today's date can start a day early. The counts begin at the data's first
+# date, and the metadata states it. The analyzer reads the date from the
+# fixture's table, so it is the table's first date, not DATE_RANGE's.
+def test_analytics_request_starting_before_the_data_counts_from_its_first_date(
     api,
 ):
-    stop_before_analysis()
+    created = post_analytics(api, request(start_date="2024-01-01"))
+    result = client.get(created.json()["data"]["link"].replace("http://testserver", ""))
 
-    response = post_analytics(api, request(start_date="2025-12-08"))
-
-    assert response.status_code == 422
-    assert "2025-12-09" in str(response.json()["detail"])
-
-
-# 6. The boundary: starting on the first date is fine.
-def test_analytics_request_starting_on_the_first_date_is_accepted(api):
-    response = post_analytics(api, request(start_date="2025-12-09"))
-
-    assert response.status_code == 202
+    assert created.status_code == 202
+    data = result.json()["data"]
+    assert data["result"]["alert_date"] == ["2026-08-10"]
+    assert data["metadata"]["first_alert_date"] == "2026-08-10"
 
 
-# Dates the pattern allows but the calendar doesn't were a 500 from the
-# router's start date check.
+# 6. Dates the pattern allows but the calendar doesn't.
 def test_analytics_request_with_a_date_not_on_the_calendar_gets_422(api):
     stop_before_analysis()
 

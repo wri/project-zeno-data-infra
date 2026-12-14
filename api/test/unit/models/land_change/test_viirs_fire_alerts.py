@@ -135,8 +135,10 @@ class TestViirsFireAlertsAnalyticsIn:
 
         assert analytics_in.start_date == analytics_in.end_date
 
-    # Not here: "start date before the first date in the data". The model can't
-    # know that date; it comes from the results table, so test it in the router.
+    def test_accepts_a_start_date_long_before_the_data(self):
+        # The counts cover the last 365 days, but a window reaching further
+        # back isn't an error: the result's metadata states where they begin.
+        assert make_request(start_date="2020-01-01").start_date == "2020-01-01"
 
     def test_rejects_year_only_date(self):
         # VIIRS alerts requires full YYYY-MM-DD dates, not year-only.
