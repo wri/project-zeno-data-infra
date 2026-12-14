@@ -6,7 +6,7 @@ from pyiceberg.expressions import EqualTo
 from shapely import from_wkb
 from shapely.geometry import MultiPolygon, Polygon, box
 
-from app.domain.models.custom_aoi import CustomAoi, CustomAoiName
+from app.domain.models.custom_aoi import CustomAoi, CustomAoiSearchEntry
 from app.domain.repositories.aoi_geometry_repository import AoiNotFoundError
 from app.infrastructure.persistence.iceberg_custom_aoi_repository import (
     IcebergCustomAoiRepository,
@@ -177,7 +177,7 @@ async def test_names_owned_by_returns_only_that_users_aois(repository):
 
     owned = await repository.names_owned_by("user-1")
 
-    assert owned == [CustomAoiName("mine", "Area mine", (0.0, 0.0, 1.0, 1.0))]
+    assert owned == [CustomAoiSearchEntry("mine", "Area mine", (0.0, 0.0, 1.0, 1.0))]
 
 
 @pytest.mark.asyncio

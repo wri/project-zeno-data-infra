@@ -1,4 +1,5 @@
-from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from enum import Enum
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple, Union
 
 from pydantic import Field, TypeAdapter
 
@@ -23,6 +24,33 @@ SearchableAoiType = Literal[
     "custom_aoi",
     "global",
 ]
+
+
+class SubregionType(str, Enum):
+    """The type of AOI to list. `admin` is the next admin level down;
+    `admin_1` to `admin_5` are that admin level."""
+
+    admin = "admin"
+    admin_1 = "admin_1"
+    admin_2 = "admin_2"
+    admin_3 = "admin_3"
+    admin_4 = "admin_4"
+    admin_5 = "admin_5"
+    key_biodiversity_area = "key_biodiversity_area"
+    protected_area = "protected_area"
+    indigenous_land = "indigenous_land"
+
+
+def subregion_type_and_level(
+    subregion_type: SubregionType,
+) -> Tuple[str, Optional[int]]:
+    """The AOI type a subregion type names, and its admin level if it names
+    one: `admin_2` is admin level 2."""
+    aoi_type, _, level = subregion_type.value.partition("_")
+    if aoi_type == "admin" and level:
+        return "admin", int(level)
+    return subregion_type.value, None
+
 
 aoi_by_type = TypeAdapter(
     Annotated[

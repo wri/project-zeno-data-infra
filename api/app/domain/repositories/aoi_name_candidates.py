@@ -2,13 +2,13 @@ from abc import ABC, abstractmethod
 from typing import List, Sequence
 
 from app.domain.models.aoi_search import AoiCandidate, AoiSearch
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 
 
 class AoiNameCandidates(ABC):
     @abstractmethod
     async def candidates(
-        self, search: AoiSearch, custom_aois: Sequence[CustomAoiName] = ()
+        self, search: AoiSearch, custom_aois: Sequence[CustomAoiSearchEntry] = ()
     ) -> List[AoiCandidate]:
         """AOIs of the searched types whose names match the place searched for,
         ignoring case and accents, along with the given custom AOIs that match.
