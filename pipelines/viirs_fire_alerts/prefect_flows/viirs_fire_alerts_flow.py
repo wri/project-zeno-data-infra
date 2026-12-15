@@ -58,8 +58,8 @@ def viirs_fire_alerts_flow(
         cell_level: S2 level used to order rows within files.
         overwrite_admin_counts: Recompute the admin counts even if their
             version exists. They are also recomputed whenever alerts were
-            appended, since late alerts can arrive for the newest stored day,
-            which names the version.
+            appended, since late alerts can still arrive for the last complete
+            day, which names the version, on a re-run the same day.
 
     Returns:
         The number of alerts appended, and the URI of the admin counts.
