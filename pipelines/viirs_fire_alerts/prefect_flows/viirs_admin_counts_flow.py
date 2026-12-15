@@ -77,9 +77,11 @@ def viirs_admin_counts_flow(
     """Count VIIRS fire alerts by GADM admin area (levels 0-2), date and
     confidence over the year ending on the last complete day (the day before
     the newest alert date, whose alerts are still arriving), write the counts
-    as version v<last complete day> and mark that version latest. The version
-    is skipped if it already exists, so a re-run with no new alerts does
-    nothing.
+    as version v<last complete day> and mark that version latest.
+    If overwrite is FALSE, the version is not recomputed if it already exists,
+    so a re-run with no new alerts does nothing. But if there were new alerts
+    in the same day, overwrite will be set to TRUE, so a new version will be
+    computed.
 
     Args:
         catalog_name: Iceberg catalog holding the alerts table (see
