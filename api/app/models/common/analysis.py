@@ -1,7 +1,7 @@
 import json
 import uuid
 from enum import Enum
-from typing import Optional
+from typing import ClassVar, Optional
 
 from pydantic import PrivateAttr
 
@@ -29,6 +29,9 @@ class AnalyticsIn(StrictBaseModel):
 
     _analytics_name: str = PrivateAttr(default="analytics")
     _version: str = PrivateAttr(default="v0")
+    # Datasets that total the whole world themselves take the global area as
+    # it is; the others analyze it as every country.
+    totals_the_world: ClassVar[bool] = False
 
     aoi: AreaOfInterest
 

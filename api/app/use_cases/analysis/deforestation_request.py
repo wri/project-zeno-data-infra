@@ -26,8 +26,10 @@ class DeforestationRequest:
         return request.tree_cover_loss_request(self.forest.forest_filter(bounds))
 
     async def bounds(self, aoi) -> List[Bounds]:
-        """Polygons sent in the request are used as they are; other areas are
-        looked up."""
+        """Polygons sent in the request are used as they are; the whole world
+        has no single location; other areas are looked up."""
+        if aoi.covers_globe():
+            return []
         if aoi.type == "feature_collection":
             features = aoi.feature_collection["features"]
             return [shape(feature["geometry"]).bounds for feature in features]

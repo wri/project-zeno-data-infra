@@ -1,5 +1,4 @@
 import pandas as pd
-
 from pipelines.aois.name_index.namers.gadm_names import GadmNames
 
 
@@ -27,3 +26,17 @@ def test_each_admin_level_is_named_with_its_own_name_and_its_parents():
         ["Wollerau", "Wollerau, Höfe, Schwyz, Switzerland", ["Wolrau"]],
     ]
     assert names["fallback_importance"].tolist() == [0.45, 0.14]
+
+
+def test_the_world_is_left_to_its_own_namer():
+    gadm = pd.DataFrame(
+        {
+            "aoi_id": ["CHE"],
+            "adm_level": [0],
+            "area_ha": [4.0e6],
+            "is_disputed": [False],
+            "name_0": ["Switzerland"],
+        }
+    )
+
+    assert "global" not in GadmNames().names(gadm)["aoi_id"].tolist()

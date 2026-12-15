@@ -25,6 +25,7 @@ AoiUnion = Union[
 
 
 class LandGHGInventoryAnalyticsIn(AnalyticsIn):
+    totals_the_world: ClassVar[bool] = True
     _analytics_name: str = PrivateAttr(default=ANALYTICS_NAME)
     # Not bumped for the global AOI: the thumbprint (see AnalyticsIn) already
     # serializes the aoi, so a global request hashes to its own resource id.
@@ -44,7 +45,7 @@ class LandGHGInventoryAnalytics(StrictBaseModel):
     result: Optional[dict] = None
     metadata: Optional[dict] = None
     message: Optional[str] = None
-    status: AnalysisStatus
+    status: Optional[AnalysisStatus] = None
 
     model_config = {
         "from_attributes": True,

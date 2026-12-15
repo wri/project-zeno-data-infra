@@ -7,6 +7,8 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .base import StrictBaseModel
 
+# The id the whole world goes by in area search and area paths.
+GLOBAL_AOI_ID = "global"
 ADMIN_REGEX = r"^[A-Z]{3}(\.\d+)*$"
 MAX_OTF_FEATURES = 50
 # Deeper admin areas have no precomputed results, so they're computed on the fly
@@ -30,6 +32,10 @@ class AreaOfInterest(StrictBaseModel):
 
     def has_precomputed_results(self) -> bool:
         """Whether every area of the request has precomputed results."""
+        return False
+
+    def covers_globe(self) -> bool:
+        """Whether the request is for the whole world."""
         return False
 
 
@@ -114,17 +120,17 @@ class SavedCustomAreaOfInterest(AreaOfInterest):
 
 
 class GlobalAreaOfInterest(AreaOfInterest):
-    """The whole world as a single aggregate area.
-
-    Carries no ids: rather than naming areas to look up, it asks the analyzer
-    to sum the top (country) rollup tier of the precomputed admin tables into
-    one world row. Distinct from passing every country id, which yields one
-    row per country instead of one row for the world."""
+    """The whole world. Carries no ids. Datasets analyze it as every country,
+    a row per country, unless they total the world themselves (see
+    AnalyticsIn.totals_the_world)."""
 
     type: Literal["global"] = "global"
 
     async def get_geostore_id(self) -> Optional[UUID]:
         return None
+
+    def covers_globe(self) -> bool:
+        return True
 
 
 class KeyBiodiversityAreaOfInterest(AreaOfInterest):

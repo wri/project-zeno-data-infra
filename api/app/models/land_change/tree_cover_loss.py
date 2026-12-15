@@ -11,6 +11,7 @@ from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
@@ -25,6 +26,7 @@ AoiUnion = Union[
     ProtectedAreaOfInterest,
     IndigenousAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
 ]
 
 DATE_REGEX = r"^\d{4}$"

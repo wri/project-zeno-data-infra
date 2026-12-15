@@ -1,5 +1,10 @@
 import asyncio
+from functools import lru_cache
+from typing import List, Optional
 
+import pyarrow as pa
+import pyarrow.compute as compute
+import pyarrow.fs as filesystems
 import pyarrow.parquet as parquet
 import shapely
 
@@ -11,10 +16,17 @@ from app.domain.repositories.aoi_geometry_repository import (
 
 class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
     """Reads AOI geometries from a GeoParquet with `aoi_id`, `area_ha`,
-    `geometry` and `bbox` columns."""
+    `geometry` and `bbox` columns. When the file comes with an index of the
+    row group holding each id, only those row groups are read."""
 
-    def __init__(self, uri: str, timeout_seconds: float = 60):
+    def __init__(
+        self,
+        uri: str,
+        row_groups_uri: Optional[str] = None,
+        timeout_seconds: float = 60,
+    ):
         self.uri = uri
+        self.row_groups_uri = row_groups_uri
         self.timeout_seconds = timeout_seconds
 
     async def load(self, aoi):
@@ -28,25 +40,15 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         )
 
     def read_bounds(self, aoi_ids):
-        table = parquet.read_table(
-            self.uri, columns=["aoi_id", "bbox"], filters=[("aoi_id", "in", aoi_ids)]
-        )
+        table = self.read_rows(aoi_ids, ["aoi_id", "bbox"])
         boxes = {row["aoi_id"]: row["bbox"] for row in table.to_pylist()}
         missing = [aoi_id for aoi_id in aoi_ids if aoi_id not in boxes]
         if missing:
             raise AoiNotFoundError(f"AOI ids not found: {missing}")
-        bounds = []
-        for aoi_id in aoi_ids:
-            box = boxes[aoi_id]
-            bounds.append((box["xmin"], box["ymin"], box["xmax"], box["ymax"]))
-        return bounds
+        return [box_edges(boxes[aoi_id]) for aoi_id in aoi_ids]
 
     def _read(self, aoi_ids):
-        table = parquet.read_table(
-            self.uri,
-            columns=["aoi_id", "area_ha", "geometry"],
-            filters=[("aoi_id", "in", aoi_ids)],
-        )
+        table = self.read_rows(aoi_ids, ["aoi_id", "area_ha", "geometry"])
         rows = {row["aoi_id"]: row for row in table.to_pylist()}
 
         missing = [aoi_id for aoi_id in aoi_ids if aoi_id not in rows]
@@ -56,3 +58,45 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         geometries = [shapely.from_wkb(rows[aoi_id]["geometry"]) for aoi_id in aoi_ids]
         areas_ha = [rows[aoi_id]["area_ha"] for aoi_id in aoi_ids]
         return geometries, areas_ha
+
+    def read_rows(self, aoi_ids: List[str], columns: List[str]) -> pa.Table:
+        parquet_file = open_parquet(self.uri)
+        if self.row_groups_uri is None:
+            row_groups = row_groups_spanning(parquet_file.metadata, aoi_ids)
+        else:
+            index = row_group_index(self.row_groups_uri)
+            listed = index.filter(compute.is_in(index["aoi_id"], pa.array(aoi_ids)))
+            row_groups = sorted(set(listed["row_group"].to_pylist()))
+        table = parquet_file.read_row_groups(row_groups, columns=columns)
+        return table.filter(compute.is_in(table["aoi_id"], pa.array(aoi_ids)))
+
+
+def row_groups_spanning(metadata, aoi_ids: List[str]) -> List[int]:
+    """The row groups whose `aoi_id` range covers any of the ids. Selective in
+    a file sorted by id."""
+    names = [metadata.schema.column(i).path for i in range(metadata.num_columns)]
+    column = names.index("aoi_id")
+    spanning = []
+    for group in range(metadata.num_row_groups):
+        statistics = metadata.row_group(group).column(column).statistics
+        if any(statistics.min <= aoi_id <= statistics.max for aoi_id in aoi_ids):
+            spanning.append(group)
+    return spanning
+
+
+@lru_cache(maxsize=None)
+def row_group_index(uri: str) -> pa.Table:
+    """The id to row group index of a pinned AOI file, read once per process."""
+    return parquet.read_table(uri)
+
+
+def open_parquet(uri: str) -> parquet.ParquetFile:
+    """A Parquet file by local path or by URI, such as s3://bucket/key."""
+    filesystem, path = filesystems.FileSystem.from_uri(uri)
+    # Fetches the byte ranges of a read together, rather than one at a time.
+    return parquet.ParquetFile(path, filesystem=filesystem, pre_buffer=True)
+
+
+def box_edges(box):
+    """A GeoParquet `bbox` covering value as (xmin, ymin, xmax, ymax)."""
+    return (box["xmin"], box["ymin"], box["xmax"], box["ymax"])

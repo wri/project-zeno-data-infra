@@ -30,7 +30,11 @@ from pyiceberg.types import (
 )
 from shapely.geometry.base import BaseGeometry
 
-from app.domain.models.custom_aoi import CustomAoi, CustomAoiGeometry, CustomAoiName
+from app.domain.models.custom_aoi import (
+    CustomAoi,
+    CustomAoiGeometry,
+    CustomAoiSearchEntry,
+)
 from app.domain.repositories.aoi_geometry_repository import (
     AoiGeometryRepository,
     AoiNotFoundError,
@@ -125,7 +129,7 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
     async def intersecting(self, geometry: BaseGeometry) -> List[CustomAoiGeometry]:
         return await asyncio.to_thread(self._intersecting, geometry)
 
-    async def names_owned_by(self, user_id: str) -> List[CustomAoiName]:
+    async def names_owned_by(self, user_id: str) -> List[CustomAoiSearchEntry]:
         return await asyncio.to_thread(self._names_owned_by, user_id)
 
     async def load(self, aoi) -> Tuple[List[BaseGeometry], List[float]]:
@@ -190,12 +194,17 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
             .to_arrow()
         )
 
-    def _names_owned_by(self, user_id: str) -> List[CustomAoiName]:
+    def _names_owned_by(self, user_id: str) -> List[CustomAoiSearchEntry]:
         rows = self.table().scan(
-            row_filter=EqualTo("user_id", user_id), selected_fields=("aoi_id", "name")
+            row_filter=EqualTo("user_id", user_id),
+            selected_fields=("aoi_id", "name", "xmin", "ymin", "xmax", "ymax"),
         )
         return [
-            CustomAoiName(row["aoi_id"], row["name"])
+            CustomAoiSearchEntry(
+                row["aoi_id"],
+                row["name"],
+                (row["xmin"], row["ymin"], row["xmax"], row["ymax"]),
+            )
             for row in rows.to_arrow().to_pylist()
         ]
 

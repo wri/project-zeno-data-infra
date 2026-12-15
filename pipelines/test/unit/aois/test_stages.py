@@ -1,8 +1,6 @@
 import geopandas as gpd
 import pyarrow.parquet as pq
 import pytest
-from shapely import Point, Polygon, box
-
 from pipelines.aois.geometry_repair import repair_geometries
 from pipelines.aois.stages import (
     changed_aois,
@@ -12,6 +10,7 @@ from pipelines.aois.stages import (
     write_geoparquet,
 )
 from pipelines.aois.vector_file_source import VectorFileSource
+from shapely import Point, Polygon, box
 
 SOURCE = VectorFileSource(
     source="wdpa",
@@ -116,32 +115,52 @@ def test_area_is_geodesic_hectares():
 def test_geoparquet_round_trips_with_covering_bbox(tmp_path):
     uri = str(tmp_path / "aois.parquet")
 
-    write_geoparquet(features(["2", "1"], [box(0, 0, 1, 1), box(1, 1, 2, 2)]), uri)
+    write_geoparquet(
+        features(["2", "1"], [box(0, 0, 1, 1), box(1, 1, 2, 2)]),
+        uri,
+        str(tmp_path / "aoi_row_groups.parquet"),
+    )
 
     assert gpd.read_parquet(uri).crs == "EPSG:4326"
     assert "bbox" in pq.read_schema(uri).names
 
 
-def test_geoparquet_row_groups_hold_non_overlapping_id_ranges(tmp_path):
-    # lets id-filtered reads skip every row group that can't hold a requested id
+def test_row_groups_hold_nearby_features(tmp_path):
+    # lets bounding-box reads skip every row group far from the area asked for
     uri = str(tmp_path / "aois.parquet")
-    ids = [str(i) for i in range(10)]
+    places = [box(0, 0, 1, 1), box(100, 50, 101, 51), box(1, 0, 2, 1)]
+    places.append(box(101, 50, 102, 51))
 
     write_geoparquet(
-        features(ids[::-1], [box(0, 0, 1, 1)] * 10), uri, row_group_bytes=300
+        features(["1", "2", "3", "4"], places),
+        uri,
+        str(tmp_path / "aoi_row_groups.parquet"),
+        row_group_bytes=200,
     )
 
-    metadata = pq.ParquetFile(uri).metadata
-    id_column = metadata.schema.names.index("aoi_id")
-    ranges = [
-        (
-            metadata.row_group(group).column(id_column).statistics.min,
-            metadata.row_group(group).column(id_column).statistics.max,
-        )
-        for group in range(metadata.num_row_groups)
+    parquet_file = pq.ParquetFile(uri)
+    groups = [
+        sorted(parquet_file.read_row_group(group)["aoi_id"].to_pylist())
+        for group in range(parquet_file.num_row_groups)
     ]
-    assert len(ranges) == 4
-    assert all(left[1] < right[0] for left, right in zip(ranges, ranges[1:]))
+    assert sorted(groups) == [["1", "3"], ["2", "4"]]
+
+
+def test_row_group_index_finds_each_id(tmp_path):
+    uri = str(tmp_path / "aois.parquet")
+    index_uri = str(tmp_path / "aoi_row_groups.parquet")
+    places = [box(0, 0, 1, 1), box(100, 50, 101, 51), box(1, 0, 2, 1)]
+
+    write_geoparquet(
+        features(["1", "2", "3"], places), uri, index_uri, row_group_bytes=200
+    )
+
+    parquet_file = pq.ParquetFile(uri)
+    index = pq.read_table(index_uri).to_pylist()
+    assert [row["aoi_id"] for row in index] == ["1", "2", "3"]
+    for row in index:
+        ids = parquet_file.read_row_group(row["row_group"])["aoi_id"].to_pylist()
+        assert row["aoi_id"] in ids
 
 
 def test_row_groups_hold_fewer_large_features_than_small_ones(tmp_path):
@@ -150,14 +169,17 @@ def test_row_groups_hold_fewer_large_features_than_small_ones(tmp_path):
     large = [Point(0, 0).buffer(1, quad_segs=32)] * 2  # about 2 KB each
 
     write_geoparquet(
-        features([str(i) for i in range(8)], small + large), uri, row_group_bytes=300
+        features([str(i) for i in range(8)], small + large),
+        uri,
+        str(tmp_path / "aoi_row_groups.parquet"),
+        row_group_bytes=300,
     )
 
     metadata = pq.ParquetFile(uri).metadata
     rows_per_group = [
         metadata.row_group(group).num_rows for group in range(metadata.num_row_groups)
     ]
-    assert rows_per_group == [3, 3, 1, 1]
+    assert sorted(rows_per_group) == [1, 1, 3, 3]
 
 
 def test_changed_aois_is_empty_with_columns_when_nothing_changed():

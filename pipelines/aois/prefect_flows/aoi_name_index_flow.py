@@ -4,8 +4,6 @@ from functools import partial
 from typing import Sequence
 
 import fsspec
-from prefect import flow, task
-
 from pipelines.aois.aoi_source import AoiSource
 from pipelines.aois.name_index.aoi_attributes import read_aoi_attributes
 from pipelines.aois.name_index.external_importance import ExternalImportance
@@ -20,6 +18,7 @@ from pipelines.aois.name_index.namers.gadm_names import GadmNames
 from pipelines.aois.name_index.namers.kba_names import KbaNames
 from pipelines.aois.name_index.namers.landmark_names import LandmarkNames
 from pipelines.aois.name_index.namers.wdpa_names import WdpaNames
+from pipelines.aois.name_index.namers.world_names import WorldNames
 from pipelines.aois.name_index.search_index import write_search_index
 from pipelines.aois.name_index.wikipedia.wikidata import WikidataIdentifiers
 from pipelines.aois.name_index.wikipedia.wikimedia_importance import (
@@ -33,6 +32,7 @@ from pipelines.aois.name_index.wikipedia.wikipedia_importance import (
 from pipelines.aois.sources import aoi_prefix
 from pipelines.globals import ANALYTICS_BUCKET
 from pipelines.utils import s3_uri_exists
+from prefect import flow, task
 
 
 @flow(name="AOI name index")
@@ -54,7 +54,10 @@ def aoi_name_index_flow(
         return prefix
 
     word_pattern = r"[^\s,.;:()\[\]/'\"-]+"
-    namers = (GadmNames(), KbaNames(), WdpaNames(), LandmarkNames())
+    world = WorldNames(
+        alternate_names=("World", "Worldwide", "The world", "Earth", "Globe")
+    )
+    namers = (GadmNames(), world, KbaNames(), WdpaNames(), LandmarkNames())
     external_importance = wikipedia_importance(refresh_importance)
 
     aoi_files = aoi_files_for(namers, sources)

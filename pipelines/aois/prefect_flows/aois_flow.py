@@ -14,6 +14,7 @@ def aoi_flow(source: AoiSource, overwrite: bool = False) -> str:
     prefix = f"s3://{ANALYTICS_BUCKET}/vectors/aois/{source.source}/{source.version}"
     geoparquet_uri = f"{prefix}/aois.parquet"
     changed_aois_uri = f"{prefix}/changed_aois.csv"
+    row_groups_uri = f"{prefix}/aoi_row_groups.parquet"
 
     if not overwrite and s3_uri_exists(geoparquet_uri):
         return geoparquet_uri
@@ -26,7 +27,7 @@ def aoi_flow(source: AoiSource, overwrite: bool = False) -> str:
     changes = task(stages.changed_aois)(normalized, identified, repair_report)
 
     task(stages.write_csv)(changes, changed_aois_uri)
-    task(stages.write_geoparquet)(features, geoparquet_uri)
+    task(stages.write_geoparquet)(features, geoparquet_uri, row_groups_uri)
     return geoparquet_uri
 
 

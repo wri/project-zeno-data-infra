@@ -6,6 +6,7 @@ from ..common.analysis import AnalysisStatus, AnalyticsIn
 from ..common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
@@ -20,6 +21,7 @@ AoiUnion = Union[
     ProtectedAreaOfInterest,
     IndigenousAreaOfInterest,
     CustomAreaOfInterest,
+    GlobalAreaOfInterest,
 ]
 
 DATE_REGEX = r"^\d{4}$"
@@ -68,7 +70,7 @@ class GrasslandsAnalytics(StrictBaseModel):
     result: Optional[dict] = None
     metadata: Optional[dict] = None
     message: Optional[str] = None
-    status: AnalysisStatus
+    status: Optional[AnalysisStatus] = None
 
     model_config = {
         "from_attributes": True,

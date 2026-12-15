@@ -3,14 +3,14 @@ from typing import Callable, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import ORJSONResponse
-from pydantic import ValidationError
-from shapely.geometry import mapping
+from shapely.geometry import box, mapping
 
 from app.authentication import require_resource_watch_admin
 from app.dependencies import (
     get_aoi_geometry_repository,
     get_aoi_name_search,
     get_custom_aoi_repository,
+    get_list_subregions,
 )
 from app.domain.repositories.aoi_geometry_repository import (
     AoiGeometryRepository,
@@ -22,11 +22,19 @@ from app.models.aois import (
     AoiFeatureResponse,
     AoiMatchOut,
     AoiSearchResponse,
+    AoiSubregionOut,
+    AoiSubregionsResponse,
     AoiType,
     SearchableAoiType,
-    aoi_by_type,
+    SubregionType,
+    aoi_from_path,
+    subregion_type_and_level,
 )
 from app.use_cases.aois.aoi_name_search import AoiNameSearch
+from app.use_cases.aois.list_subregions import (
+    ListSubregions,
+    UnsupportedSubregionsError,
+)
 
 router = APIRouter(
     prefix="/v0/aois",
@@ -83,9 +91,17 @@ async def get_aoi(
     geometry_repository: AoiGeometryRepository = Depends(get_aoi_geometry_repository),
 ):
     try:
-        aoi = aoi_by_type.validate_python({"type": aoi_type, "ids": [aoi_id]})
-    except ValidationError:
+        aoi = aoi_from_path(aoi_type, aoi_id)
+    except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
+    if aoi.covers_globe():
+        return AoiFeatureResponse(
+            data=AoiFeature(
+                id=aoi_id,
+                geometry=mapping(box(-180, -90, 180, 90)),
+                properties={"aoi_type": aoi_type, "area_ha": None},
+            )
+        )
     try:
         geometries, areas_ha = await geometry_repository.load(aoi)
     except AoiNotFoundError:
@@ -96,4 +112,57 @@ async def get_aoi(
             geometry=mapping(geometries[0]),
             properties={"aoi_type": aoi_type, "area_ha": areas_ha[0]},
         )
+    )
+
+
+@router.get(
+    "/{aoi_type}/{aoi_id}/subregions",
+    response_class=ORJSONResponse,
+    response_model=AoiSubregionsResponse,
+    summary="List the AOIs within an AOI",
+    description=(
+        "The AOIs of one type that lie within this AOI, such as the states of a "
+        "country or the protected areas of a state. The world (`global/global`) "
+        "contains every country. Results come a page at a time, in id order."
+    ),
+)
+async def list_subregions(
+    aoi_type: AoiType,
+    aoi_id: str,
+    subregion_type: SubregionType = Query(
+        SubregionType.admin,
+        description=(
+            "AOIs that overlap this one count, even if they extend past it; "
+            "neighbors that only share a border don't."
+        ),
+    ),
+    limit: int = Query(50, ge=1, le=1000, description="The most AOIs to return."),
+    offset: int = Query(
+        0, ge=0, description="How many to skip: the previous page's `next_offset`."
+    ),
+    subregions: ListSubregions = Depends(get_list_subregions),
+):
+    try:
+        parent = aoi_from_path(aoi_type, aoi_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
+    try:
+        area_type, level = subregion_type_and_level(subregion_type)
+        found = await subregions.within(parent, area_type, level, limit, offset)
+    except AoiNotFoundError:
+        raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
+    except UnsupportedSubregionsError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+    return AoiSubregionsResponse(
+        total=found.total,
+        next_offset=found.next_offset,
+        data=[
+            AoiSubregionOut(
+                aoi_type=area.aoi_type,
+                aoi_id=area.aoi_id,
+                name=area.name,
+                bbox=area.bbox,
+            )
+            for area in found.subregions
+        ],
     )

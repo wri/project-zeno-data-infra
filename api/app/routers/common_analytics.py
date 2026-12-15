@@ -1,15 +1,18 @@
+import asyncio
 import logging
 import traceback
-from typing import Callable
+from typing import Callable, Sequence
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, Request
 from fastapi import Response as FastAPIResponse
 
+from app.dependencies import get_country_ids
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
 from app.domain.repositories.custom_aoi_repository import CustomAoiRepository
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn, AnalyticsOut
+from app.models.common.areas_of_interest import AdminAreaOfInterest
 from app.models.common.base import DataMartResourceLink, DataMartResourceLinkResponse
 from app.use_cases.analysis.analysis_service import AnalysisService
 
@@ -29,6 +32,18 @@ async def reject_unsaved_custom_aois(
         )
 
 
+def expand_global_area(
+    data: AnalyticsIn, country_ids: Callable[[], Sequence[str]]
+) -> AnalyticsIn:
+    """The request with the global area replaced by every country, so
+    analyses return a row per country, unless the dataset totals the world
+    itself."""
+    if not data.aoi.covers_globe() or data.totals_the_world:
+        return data
+    aoi = AdminAreaOfInterest(ids=list(country_ids()))
+    return data.model_copy(update={"aoi": aoi})
+
+
 async def create_analysis(
     data: AnalyticsIn,
     service: AnalysisService,
@@ -37,6 +52,7 @@ async def create_analysis(
     resource_link_callback: Callable,
 ) -> DataMartResourceLinkResponse:
     try:
+        data = await asyncio.to_thread(expand_global_area, data, get_country_ids)
         await service.set_resource_from(data)
 
         logging.info(

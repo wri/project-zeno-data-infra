@@ -1,7 +1,6 @@
 from typing import Any, Sequence
 
 import pandas as pd
-
 from pipelines.aois.name_index.namers.aoi_namer import AoiNamer, present, text
 
 
@@ -31,8 +30,9 @@ class GadmNames(AoiNamer):
 
     def names(self, aois: pd.DataFrame) -> pd.DataFrame:
         undisputed = aois[~aois["is_disputed"].fillna(False).astype(bool)]
+        records = [self.named(row) for row in undisputed.to_dict("records")]
         return pd.DataFrame(
-            [self.named(row) for row in undisputed.to_dict("records")],
+            records,
             columns=[
                 "aoi_id",
                 "name",

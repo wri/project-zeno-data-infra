@@ -3,13 +3,19 @@ from fastapi.testclient import TestClient
 from shapely.geometry import box
 
 from app.authentication import get_authenticator
-from app.dependencies import get_aoi_geometry_repository, get_aoi_name_search
+from app.dependencies import (
+    get_aoi_geometry_repository,
+    get_aoi_name_search,
+    get_list_subregions,
+)
 from app.domain.models.aoi_match import AoiMatch
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.aoi_subregion import AoiSubregion
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 from app.domain.repositories.aoi_geometry_repository import AoiNotFoundError
 from app.main import app
 from app.models.common.authentication import User
 from app.routers.aois import get_custom_aoi_repository_factory
+from app.use_cases.aois.list_subregions import Subregions
 
 client = TestClient(app)
 ADMIN = {"Authorization": "Bearer admin"}
@@ -29,12 +35,18 @@ class FakeNameSearch:
 
     async def search(self, text, aoi_types, limit, custom_aois=()):
         self.searches.append((text, aoi_types, limit, list(custom_aois)))
-        return [AoiMatch("admin", "BRA.14", "Pará", "Pará, Brazil")]
+        return [
+            AoiMatch(
+                "admin", "BRA.14", "Pará", "Pará, Brazil", (-58.9, -9.8, -46.1, 2.6)
+            )
+        ]
 
 
 class FakeCustomAoiRepository:
     async def names_owned_by(self, user_id):
-        return [CustomAoiName("home", "Home farm")] if user_id == "user-1" else []
+        return (
+            [CustomAoiSearchEntry("home", "Home farm")] if user_id == "user-1" else []
+        )
 
 
 class FakeGeometryRepository:
@@ -42,6 +54,30 @@ class FakeGeometryRepository:
         if aoi.ids != ["BRA.14"]:
             raise AoiNotFoundError(f"AOI ids not found: {aoi.ids}")
         return [box(0, 0, 1, 1)], [12.5]
+
+
+class FakeListSubregions:
+    requested: list = []
+
+    async def within(self, parent, area_type, level, limit, offset=0):
+        self.requested.append((area_type, level))
+        if parent.type == "global":
+            return Subregions(
+                total=1,
+                subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)],
+                next_offset=None,
+            )
+        if parent.ids != ["IDN"]:
+            raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
+        return Subregions(
+            total=34,
+            subregions=[
+                AoiSubregion(
+                    "admin", "IDN.24", "Papua", 3.2e7, (134.0, -9.1, 141.0, -2.6)
+                )
+            ],
+            next_offset=offset + limit,
+        )
 
 
 @pytest.fixture
@@ -53,6 +89,7 @@ def name_index():
         FakeCustomAoiRepository
     )
     app.dependency_overrides[get_aoi_geometry_repository] = FakeGeometryRepository
+    app.dependency_overrides[get_list_subregions] = FakeListSubregions
     yield index
     app.dependency_overrides.clear()
 
@@ -81,6 +118,7 @@ def test_search_returns_matching_aois(name_index):
             "aoi_id": "BRA.14",
             "name": "Pará",
             "display_name": "Pará, Brazil",
+            "bbox": [-58.9, -9.8, -46.1, 2.6],
         }
     ]
     assert name_index.searches == [("para", ["admin"], 5, [])]
@@ -98,7 +136,7 @@ def test_search_includes_the_users_own_custom_aois(name_index):
         "/v0/aois/search", params={"q": "home", "user_id": "user-1"}, headers=ADMIN
     )
 
-    assert name_index.searches[0][3] == [CustomAoiName("home", "Home farm")]
+    assert name_index.searches[0][3] == [CustomAoiSearchEntry("home", "Home farm")]
 
 
 def test_aoi_geometry_is_returned_as_a_geojson_feature(name_index):
@@ -130,3 +168,74 @@ def test_search_can_be_limited_to_custom_aois(name_index):
 
     assert response.status_code == 200
     assert name_index.searches[0][1] == ["custom_aoi"]
+
+
+def test_subregions_are_listed_a_page_at_a_time(name_index):
+    response = client.get(
+        "/v0/aois/admin/IDN/subregions",
+        params={"subregion_type": "admin_1", "limit": 1, "offset": 5},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 34
+    assert response.json()["next_offset"] == 6
+    assert response.json()["data"] == [
+        {
+            "aoi_type": "admin",
+            "aoi_id": "IDN.24",
+            "name": "Papua",
+            "bbox": [134.0, -9.1, 141.0, -2.6],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "subregion_type, requested",
+    [
+        ("admin", ("admin", None)),
+        ("admin_5", ("admin", 5)),
+        ("protected_area", ("protected_area", None)),
+    ],
+)
+def test_subregion_types_name_admin_levels(name_index, subregion_type, requested):
+    FakeListSubregions.requested.clear()
+
+    response = client.get(
+        "/v0/aois/admin/IDN/subregions",
+        params={"subregion_type": subregion_type},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 200
+    assert FakeListSubregions.requested == [requested]
+
+
+def test_subregions_of_an_unknown_aoi_are_not_found(name_index):
+    response = client.get("/v0/aois/admin/XYZ/subregions", headers=ADMIN)
+
+    assert response.status_code == 404
+
+
+def test_the_world_lists_countries_as_its_subregions(name_index):
+    response = client.get("/v0/aois/global/global/subregions", headers=ADMIN)
+
+    assert response.status_code == 200
+    assert response.json()["data"] == [
+        {"aoi_type": "admin", "aoi_id": "BRA", "name": "Brazil", "bbox": None}
+    ]
+
+
+def test_the_worlds_geometry_covers_the_globe(name_index):
+    response = client.get("/v0/aois/global/global", headers=ADMIN)
+
+    assert response.status_code == 200
+    feature = response.json()["data"]
+    assert feature["properties"]["aoi_type"] == "global"
+    assert feature["geometry"]["coordinates"][0][0] in ([-180.0, -90.0], [180.0, -90.0])
+
+
+def test_global_is_the_worlds_only_id(name_index):
+    response = client.get("/v0/aois/global/BRA", headers=ADMIN)
+
+    assert response.status_code == 422
