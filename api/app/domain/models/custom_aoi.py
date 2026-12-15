@@ -24,7 +24,7 @@ class CustomAoiGeometry:
 
 
 @dataclass(frozen=True)
-class CustomAoiName:
+class CustomAoiSearchEntry:
     aoi_id: str
     name: str
     bbox: Optional[BoundingBox] = None

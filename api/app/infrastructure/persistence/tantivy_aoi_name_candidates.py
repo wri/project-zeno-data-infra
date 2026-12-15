@@ -15,7 +15,7 @@ from app.domain.models.aoi_search import (
     MatchKind,
     NameMatch,
 )
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 from app.domain.repositories.aoi_name_candidates import AoiNameCandidates
 
 
@@ -166,12 +166,12 @@ class TantivyAoiNameCandidates(AoiNameCandidates):
         self.searcher = self.index.searcher()
 
     async def candidates(
-        self, search: AoiSearch, custom_aois: Sequence[CustomAoiName] = ()
+        self, search: AoiSearch, custom_aois: Sequence[CustomAoiSearchEntry] = ()
     ) -> List[AoiCandidate]:
         return await asyncio.to_thread(self.candidates_now, search, custom_aois)
 
     def candidates_now(
-        self, search: AoiSearch, custom_aois: Sequence[CustomAoiName]
+        self, search: AoiSearch, custom_aois: Sequence[CustomAoiSearchEntry]
     ) -> List[AoiCandidate]:
         analyzed = AnalyzedSearch.of(search, self.analyzers)
         if not analyzed.words:
@@ -235,7 +235,7 @@ class TantivyAoiNameCandidates(AoiNameCandidates):
         return all_of([query, of_types])
 
     def custom_aoi_searcher(
-        self, custom_aois: Sequence[CustomAoiName]
+        self, custom_aois: Sequence[CustomAoiSearchEntry]
     ) -> tantivy.Searcher:
         index = self.registered(tantivy.Index(self.index.schema))
         writer = index.writer(heap_size=15_000_000, num_threads=1)

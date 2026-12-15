@@ -3,7 +3,7 @@ import json
 import pytest
 import tantivy
 
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 from app.domain.services.aoi_name_ranking import AoiNameRanking
 from app.infrastructure.persistence.tantivy_aoi_name_candidates import (
     TantivyAoiNameCandidates,
@@ -227,7 +227,10 @@ async def test_misspelled_words_are_corrected_to_the_nearest_known_word(index):
 @pytest.mark.asyncio
 async def test_a_users_own_aois_rank_above_other_aois_with_similar_names(index):
     matches = await index.search(
-        "par", aoi_types=None, limit=3, custom_aois=[CustomAoiName("c1", "Parkside")]
+        "par",
+        aoi_types=None,
+        limit=3,
+        custom_aois=[CustomAoiSearchEntry("c1", "Parkside")],
     )
 
     assert (matches[0].aoi_type, matches[0].aoi_id, matches[0].name) == (
@@ -248,7 +251,7 @@ async def test_custom_aois_follow_the_type_filter(index):
         "parkside",
         aoi_types=["admin"],
         limit=3,
-        custom_aois=[CustomAoiName("c1", "Parkside")],
+        custom_aois=[CustomAoiSearchEntry("c1", "Parkside")],
     )
 
     assert matches == []
@@ -263,7 +266,7 @@ async def test_matches_carry_their_bounding_box(index):
 
 @pytest.mark.asyncio
 async def test_custom_aois_carry_their_bounding_box(index):
-    custom = CustomAoiName("c1", "Parkside", (1.0, 2.0, 3.0, 4.0))
+    custom = CustomAoiSearchEntry("c1", "Parkside", (1.0, 2.0, 3.0, 4.0))
 
     matches = await index.search(
         "parkside", aoi_types=None, limit=1, custom_aois=[custom]

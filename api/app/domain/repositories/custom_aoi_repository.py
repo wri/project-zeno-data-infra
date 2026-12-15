@@ -3,7 +3,11 @@ from typing import List, Set
 
 from shapely.geometry.base import BaseGeometry
 
-from app.domain.models.custom_aoi import CustomAoi, CustomAoiGeometry, CustomAoiName
+from app.domain.models.custom_aoi import (
+    CustomAoi,
+    CustomAoiGeometry,
+    CustomAoiSearchEntry,
+)
 
 
 class CustomAoiRepository(ABC):
@@ -24,5 +28,5 @@ class CustomAoiRepository(ABC):
         """The geometries of the stored AOIs that intersect this geometry."""
 
     @abstractmethod
-    async def names_owned_by(self, user_id: str) -> List[CustomAoiName]:
+    async def names_owned_by(self, user_id: str) -> List[CustomAoiSearchEntry]:
         """The ids and names of the AOIs this user owns."""

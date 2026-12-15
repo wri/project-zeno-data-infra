@@ -15,12 +15,16 @@ from .tree_cover_loss import (
     eudr_supply_chain_deforestation,
     tree_cover_loss,
 )
+from .viirs_fire_alerts import viirs_fire_alerts
 
 router = APIRouter(prefix="/v0/land_change", tags=["β Land Change"])
 # hidden from the public OpenAPI docs, and so from the analytics tools, for now
 # (routes still functional)
 router.include_router(dist_alerts.router, include_in_schema=False)
 router.include_router(integrated_alerts.router)
+# hidden from the public OpenAPI docs, and so from the analytics tools, until
+# agent analysis of fire alerts is in scope (PZB-1487; routes still functional)
+router.include_router(viirs_fire_alerts.router, include_in_schema=False)
 router.include_router(grasslands.router)
 router.include_router(tree_cover.router)
 router.include_router(tree_cover_loss.router)

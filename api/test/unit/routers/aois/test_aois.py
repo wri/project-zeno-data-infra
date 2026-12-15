@@ -10,7 +10,7 @@ from app.dependencies import (
 )
 from app.domain.models.aoi_match import AoiMatch
 from app.domain.models.aoi_subregion import AoiSubregion
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 from app.domain.repositories.aoi_geometry_repository import AoiNotFoundError
 from app.main import app
 from app.models.common.authentication import User
@@ -44,7 +44,9 @@ class FakeNameSearch:
 
 class FakeCustomAoiRepository:
     async def names_owned_by(self, user_id):
-        return [CustomAoiName("home", "Home farm")] if user_id == "user-1" else []
+        return (
+            [CustomAoiSearchEntry("home", "Home farm")] if user_id == "user-1" else []
+        )
 
 
 class FakeGeometryRepository:
@@ -58,7 +60,10 @@ class FakeGeometryRepository:
 
 
 class FakeListSubregions:
+    requested: list = []
+
     async def within(self, parent, area_type, level, limit, offset=0):
+        self.requested.append((area_type, level))
         if parent.type == "global":
             return Subregions(
                 total=1,
@@ -134,7 +139,7 @@ def test_search_includes_the_users_own_custom_aois(name_index):
         "/v0/aois/search", params={"q": "home", "user_id": "user-1"}, headers=ADMIN
     )
 
-    assert name_index.searches[0][3] == [CustomAoiName("home", "Home farm")]
+    assert name_index.searches[0][3] == [CustomAoiSearchEntry("home", "Home farm")]
 
 
 def test_aoi_geometry_is_returned_as_a_geojson_feature(name_index):
@@ -169,7 +174,7 @@ def test_geometry_is_returned_for_custom_aois_and_concessions(name_index, aoi_ty
 def test_concessions_can_be_listed_as_subregions(name_index):
     response = client.get(
         "/v0/aois/admin/IDN/subregions",
-        params={"type": "oil_palm_concession"},
+        params={"subregion_type": "oil_palm_concession"},
         headers=ADMIN,
     )
 
@@ -188,7 +193,7 @@ def test_search_can_be_limited_to_custom_aois(name_index):
 def test_subregions_are_listed_a_page_at_a_time(name_index):
     response = client.get(
         "/v0/aois/admin/IDN/subregions",
-        params={"type": "admin", "level": 1, "limit": 1, "offset": 5},
+        params={"subregion_type": "admin_1", "limit": 1, "offset": 5},
         headers=ADMIN,
     )
 
@@ -205,12 +210,25 @@ def test_subregions_are_listed_a_page_at_a_time(name_index):
     ]
 
 
-def test_admin_subregions_can_be_listed_down_to_level_five(name_index):
+@pytest.mark.parametrize(
+    "subregion_type, requested",
+    [
+        ("admin", ("admin", None)),
+        ("admin_5", ("admin", 5)),
+        ("protected_area", ("protected_area", None)),
+    ],
+)
+def test_subregion_types_name_admin_levels(name_index, subregion_type, requested):
+    FakeListSubregions.requested.clear()
+
     response = client.get(
-        "/v0/aois/admin/IDN/subregions", params={"level": 5}, headers=ADMIN
+        "/v0/aois/admin/IDN/subregions",
+        params={"subregion_type": subregion_type},
+        headers=ADMIN,
     )
 
     assert response.status_code == 200
+    assert FakeListSubregions.requested == [requested]
 
 
 def test_subregions_of_an_unknown_aoi_are_not_found(name_index):

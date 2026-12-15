@@ -39,7 +39,7 @@ ORGANIC_SOIL_INTERVAL_YEARS = {
 }
 
 # The single row a global analysis collapses to.
-GLOBAL_AOI_ID = "GLOBAL"
+GHG_INVENTORY_GLOBAL_ID = "GLOBAL"
 
 # Top (country) rollup tier only. Each parquet also holds the adm1 and adm2
 # rollups of the same pixels (see rollup_by_gadm_and_convert_to_aoi in
@@ -67,7 +67,7 @@ def global_query(dimensions, measures) -> str:
     """
     columns = ", ".join(
         (
-            f"'{GLOBAL_AOI_ID}' as aoi_id",
+            f"'{GHG_INVENTORY_GLOBAL_ID}' as aoi_id",
             "'global' as aoi_type",
             *dimensions,
             *[f"sum({m}) as {m}" for m in measures],

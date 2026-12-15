@@ -27,11 +27,11 @@ def latest_uri() -> str:
 
 
 @task(persist_result=False)
-def read_alerts(table, newest_date: date, bbox: Optional[Polygon]) -> pd.DataFrame:
-    alerts = admin_counts.read_alerts(table, newest_date, bbox)
+def read_alerts(table, last_day: date, bbox: Optional[Polygon]) -> pd.DataFrame:
+    alerts = admin_counts.read_alerts(table, last_day, bbox)
     get_run_logger().info(
         f"Read {len(alerts):,} alerts from "
-        f"{admin_counts.window_start(newest_date)} to {newest_date}"
+        f"{admin_counts.window_start(last_day)} to {last_day}"
     )
     return alerts
 
@@ -75,9 +75,13 @@ def viirs_admin_counts_flow(
     gadm_aois_uri: str = GADM_AOIS_URI,
 ) -> Optional[str]:
     """Count VIIRS fire alerts by GADM admin area (levels 0-2), date and
-    confidence over the last year, write the counts as version
-    v<newest alert date> and mark that version latest. The version is skipped
-    if it already exists, so a re-run with no new alerts does nothing.
+    confidence over the year ending on the last complete day (the day before
+    the newest alert date, whose alerts are still arriving), write the counts
+    as version v<last complete day> and mark that version latest.
+    If overwrite is FALSE, the version is not recomputed if it already exists,
+    so a re-run with no new alerts does nothing. But if there were new alerts
+    in the same day, overwrite will be set to TRUE, so a new version will be
+    computed.
 
     Args:
         catalog_name: Iceberg catalog holding the alerts table (see
@@ -100,7 +104,9 @@ def viirs_admin_counts_flow(
     if newest_date is None:
         logger.info("No alerts stored, so no admin counts")
         return None
-    version = f"v{newest_date:%Y%m%d}"
+    last_day = admin_counts.last_complete_day(newest_date)
+    logger.info(f"Newest alert date {newest_date}; counting through {last_day}")
+    version = f"v{last_day:%Y%m%d}"
 
     if bbox is None:
         uri = result_uri(version)
@@ -111,7 +117,7 @@ def viirs_admin_counts_flow(
     else:
         uri = f"admin-viirs-fire-alerts-{version}.parquet"
 
-    alerts = read_alerts(store.table(), newest_date, bbox)
+    alerts = read_alerts(store.table(), last_day, bbox)
     units = read_admin_units(gadm_aois_uri, bbox)
     counts = count_alerts(alerts, units)
     del alerts, units

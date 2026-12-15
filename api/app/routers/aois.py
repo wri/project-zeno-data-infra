@@ -26,7 +26,9 @@ from app.models.aois import (
     AoiSubregionsResponse,
     AoiType,
     SearchableAoiType,
+    SubregionType,
     aoi_from_path,
+    subregion_type_and_level,
 )
 from app.use_cases.aois.aoi_name_search import AoiNameSearch
 from app.use_cases.aois.list_subregions import (
@@ -125,21 +127,25 @@ async def get_aoi(
     response_model=AoiSubregionsResponse,
     summary="List the AOIs within an AOI",
     description=(
-        "The AOIs of `type` that lie within this AOI, in id order, a page of "
-        "`limit` at a time from `offset`, with how many there are in all and the "
-        "`next_offset` to ask for (null on the last page). Admin subregions are "
-        "those at `level` (default: the next level down); the world (`global/global`) "
-        "lists countries. Other types are those whose area lies inside this AOI, so "
-        "neighbors that only share a border are left out."
+        "The AOIs of one type that lie within this AOI, such as the states of a "
+        "country or the protected areas of a state. The world (`global/global`) "
+        "contains every country. Results come a page at a time, in id order."
     ),
 )
 async def list_subregions(
     aoi_type: AoiType,
     aoi_id: str,
-    type: AoiType = Query("admin"),
-    level: Optional[int] = Query(None, ge=0, le=5),
-    limit: int = Query(50, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    subregion_type: SubregionType = Query(
+        SubregionType.admin,
+        description=(
+            "AOIs that overlap this one count, even if they extend past it; "
+            "neighbors that only share a border don't."
+        ),
+    ),
+    limit: int = Query(50, ge=1, le=1000, description="The most AOIs to return."),
+    offset: int = Query(
+        0, ge=0, description="How many to skip: the previous page's `next_offset`."
+    ),
     subregions: ListSubregions = Depends(get_list_subregions),
 ):
     try:
@@ -147,7 +153,8 @@ async def list_subregions(
     except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid {aoi_type} id.")
     try:
-        found = await subregions.within(parent, type, level, limit, offset)
+        area_type, level = subregion_type_and_level(subregion_type)
+        found = await subregions.within(parent, area_type, level, limit, offset)
     except AoiNotFoundError:
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     except UnsupportedSubregionsError as error:

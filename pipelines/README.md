@@ -234,6 +234,13 @@ from the newest stored day, so missed days are filled automatically. It needs a 
 map key, requested at https://firms.modaps.eosdis.nasa.gov/api/map_key/, in the
 `FIRMS_MAP_KEY` environment variable.
 
+Each run then counts the alerts by GADM admin area, date and confidence for the 365
+days ending on the last complete day, the day before the newest alert date, and writes
+them as version `v<last complete day>` under
+`s3://lcl-analytics/zonal-statistics/viirs-fire-alerts/`. The newest day is left out
+because FIRMS publishes a day's satellite passes in pieces: until the next run, its
+counts are far too low and would look like a sudden drop.
+
 ### Requesting a FIRMS Archive
 
 History older than the table's first day comes from a FIRMS archive download:

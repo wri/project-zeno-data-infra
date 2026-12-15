@@ -31,19 +31,28 @@ OUTPUT_COLUMNS = ["aoi_id", "aoi_type", "alert_date", "alert_confidence", "alert
 CONFIDENCE_NAMES = {"h": "high", "n": "nominal", "l": "low"}
 
 
-def window_start(newest_date: date) -> date:
-    """The first alert date counted: WINDOW_DAYS days ending on newest_date."""
-    return newest_date - timedelta(days=WINDOW_DAYS - 1)
+def last_complete_day(newest_alert_date: date) -> date:
+    """The last day whose alerts are all stored: the day before the newest alert
+    date. FIRMS publishes a day's satellite passes in pieces, so the newest day
+    is partial until a later run (Brazil's 6 Dec 2026: 58 alerts as the newest
+    day, 2,414 a day later). The daily run comes hours after midnight UTC, once
+    the previous day's last passes are out."""
+    return newest_alert_date - timedelta(days=1)
+
+
+def window_start(last_day: date) -> date:
+    """The first alert date counted: WINDOW_DAYS days ending on last_day."""
+    return last_day - timedelta(days=WINDOW_DAYS - 1)
 
 
 def read_alerts(
-    table: Table, newest_date: date, bbox: Optional[Polygon] = None
+    table: Table, last_day: date, bbox: Optional[Polygon] = None
 ) -> pd.DataFrame:
-    """Read the WINDOW_DAYS days of alerts ending on newest_date, optionally only
+    """Read the WINDOW_DAYS days of alerts ending on last_day, optionally only
     those in a bbox (for a small local test run)."""
     row_filter: BooleanExpression = And(
-        GreaterThanOrEqual("acq_date", window_start(newest_date).isoformat()),
-        LessThanOrEqual("acq_date", newest_date.isoformat()),
+        GreaterThanOrEqual("acq_date", window_start(last_day).isoformat()),
+        LessThanOrEqual("acq_date", last_day.isoformat()),
     )
     if bbox is not None:
         west, south, east, north = bbox.bounds

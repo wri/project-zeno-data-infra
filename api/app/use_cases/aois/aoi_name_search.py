@@ -2,7 +2,7 @@ from typing import List, Optional, Sequence
 
 from app.domain.models.aoi_match import AoiMatch
 from app.domain.models.aoi_search import AoiSearch
-from app.domain.models.custom_aoi import CustomAoiName
+from app.domain.models.custom_aoi import CustomAoiSearchEntry
 from app.domain.repositories.aoi_name_candidates import AoiNameCandidates
 from app.domain.services.aoi_name_ranking import AoiNameRanking
 
@@ -21,7 +21,7 @@ class AoiNameSearch:
         text: str,
         aoi_types: Optional[Sequence[str]],
         limit: int,
-        custom_aois: Sequence[CustomAoiName] = (),
+        custom_aois: Sequence[CustomAoiSearchEntry] = (),
     ) -> List[AoiMatch]:
         search = AoiSearch.parse(text, aoi_types, limit)
         if not search.place:
