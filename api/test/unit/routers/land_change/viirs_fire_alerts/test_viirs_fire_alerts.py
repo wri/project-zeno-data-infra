@@ -15,6 +15,7 @@ Names the router module needs (rename freely, here and there):
   replace it there
 """
 
+import uuid
 from datetime import date
 from test.integration import delete_resource_files
 from test.unit.domain.analyzers.test_viirs_fire_alerts_analyzer import (
@@ -25,6 +26,7 @@ from test.unit.domain.analyzers.test_viirs_fire_alerts_analyzer import (
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.models.analysis import Analysis
 from app.domain.models.environment import Environment
 from app.infrastructure.persistence.file_system_analysis_repository import (
     FileSystemAnalysisRepository,
@@ -290,3 +292,23 @@ def test_analytics_request_for_an_unsaved_custom_area_gets_404(api, monkeypatch)
     )
 
     assert response.status_code == 404
+
+
+# 11. Polling right after the POST can find the analysis stored but not yet
+# started: DynamoDB then holds no status. That is "still initializing", not
+# an error.
+def test_result_request_while_the_analysis_initializes_says_to_retry(api):
+    class InitializingAnalysis:
+        async def load_analysis(self, resource_id):
+            return Analysis(metadata=request(), result=None, status=None)
+
+    app.dependency_overrides[viirs_fire_alerts.get_analysis_repository] = (
+        InitializingAnalysis
+    )
+    resource_id = uuid.uuid5(uuid.NAMESPACE_DNS, "viirs-initializing")
+
+    response = client.get(f"{URL}/analytics/{resource_id}")
+
+    assert response.status_code == 200
+    assert response.headers["Retry-After"] == "1"
+    assert response.json()["data"]["status"] is None

@@ -124,7 +124,8 @@ class ViirsFireAlertsAnalytics(StrictBaseModel):
     }
     metadata: Optional[dict] = None
     message: Optional[str] = None
-    status: AnalysisStatus
+    # None while the analysis is stored but not yet started.
+    status: Optional[AnalysisStatus] = None
 
     model_config = {
         "from_attributes": True,
