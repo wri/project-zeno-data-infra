@@ -1,5 +1,3 @@
-import json
-from collections import Counter
 from datetime import date, datetime, timezone
 from typing import Optional
 
@@ -8,15 +6,12 @@ from prefect import flow, task
 from prefect.logging import get_run_logger
 from pyiceberg.catalog import load_catalog
 
-from pipelines.sparkpost import RejectedRecipientError, SparkPostClient
-from pipelines.subscription_emails import stages as subscription_stages
-from pipelines.subscription_emails.prefect_flows.subscription_emails_flow import (
-    SPARKPOST_API_KEY_SECRET_ID,
+from pipelines.subscription_emails import sending
+from pipelines.subscription_emails.aoi_names import read_aoi_names_task
+from pipelines.subscription_emails.subscriptions import (
+    group_aoi_ids_by_type,
     list_subscriptions_task,
-    read_aoi_names_task,
-    retry_if_transient,
 )
-from pipelines.utils import get_secret
 from pipelines.viirs_fire_alerts import emails
 from pipelines.viirs_fire_alerts.iceberg_alert_store import IcebergAlertStore
 from pipelines.viirs_fire_alerts.prefect_flows.viirs_admin_counts_flow import (
@@ -40,34 +35,6 @@ def count_detections_task(
         aoi_type: emails.count_detections(detections, aois)
         for aoi_type, aois in geometries.items()
     }
-
-
-@task(retries=2, retry_delay_seconds=60, retry_condition_fn=retry_if_transient)
-def send_email_task(
-    batch_id: str,
-    email: str,
-    substitution_data: dict,
-    test_recipient: Optional[str],
-) -> str:
-    """Send one subscriber's email of the batch, and return "sent" or
-    "rejected"."""
-    logger = get_run_logger()
-    client = SparkPostClient(api_key=get_secret(SPARKPOST_API_KEY_SECRET_ID))
-    recipient = test_recipient or email
-    try:
-        results = client.send_template(TEMPLATE_ID, substitution_data, [recipient])
-        status = "sent"
-        logger.info(f"Sent email, SparkPost transmission {results.get('id')}")
-    except RejectedRecipientError as e:
-        # Sending again won't help (e.g. an invalid address), so this is recorded
-        # like a sent email, so that it doesn't keep the batch from completing.
-        results = {"rejected": str(e)}
-        status = "rejected"
-        logger.warning(f"SparkPost rejected recipient {recipient}: {e}")
-    # Test sends aren't recorded, so they never stop the real email being sent.
-    if test_recipient is None:
-        emails.mark_sent(batch_id, email, results)
-    return status
 
 
 def count_new_detections(
@@ -118,12 +85,12 @@ def email_batch(
     email failed to send."""
     logger = get_run_logger()
     batch_id = batch.batch_id
-    # Test sends aren't recorded, so they ignore what was sent.
-    sent_markers = set() if test_recipient else emails.list_sent_markers(batch_id)
-    unsent = emails.select_unsent_subscriptions(subscriptions, batch_id, sent_markers)
+    unsent = sending.select_unsent(
+        emails.SENT_MARKERS, batch_id, subscriptions, test_recipient
+    )
     batch_emails: dict[str, dict] = {}
     if unsent:
-        aoi_ids_by_type = subscription_stages.group_aoi_ids_by_type(unsent)
+        aoi_ids_by_type = group_aoi_ids_by_type(unsent)
         counts = count_new_detections(batch, aoi_ids_by_type)
         names = read_aoi_names_task(aoi_ids_by_type)
         batch_emails = emails.build_emails(unsent, counts, names)
@@ -133,26 +100,15 @@ def email_batch(
         "counts, "
         f"{len(batch_emails)} emails for {len(unsent)} unsent subscriptions"
     )
-
-    if not send_emails:
-        for email, substitution_data in batch_emails.items():
-            print(f"{email}: {json.dumps(substitution_data, ensure_ascii=False)}")
-        return len(batch_emails)
-
-    # Send every email even if some fail, then fail the flow if any did.
-    futures = {
-        email: send_email_task.submit(batch_id, email, data, test_recipient)
-        for email, data in batch_emails.items()
-    }
-    for future in futures.values():
-        future.wait()
-    failed = [email for email, future in futures.items() if future.state.is_failed()]
-    if failed:
-        raise RuntimeError(
-            f"{len(failed)} of {len(batch_emails)} emails failed to send"
-        )
-    statuses = Counter(future.result() for future in futures.values())
-    logger.info(f"Emails: {dict(statuses)}")
+    sending.send_all(
+        batch_emails,
+        unsent,
+        TEMPLATE_ID,
+        emails.SENT_MARKERS,
+        batch_id,
+        send_emails,
+        test_recipient,
+    )
     return len(batch_emails)
 
 

@@ -29,33 +29,36 @@ the admin counts it was made from, which become the emailed counts once it's
 sent. Since counts only show dates, emails give detection dates, not times.
 """
 
-import hashlib
-import json
-import re
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from typing import Callable, Optional
 
 import fsspec
 import geopandas as gpd
+import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+from pyarrow import fs as pafs
 from pyiceberg.catalog import load_catalog
 from pyiceberg.expressions import And, GreaterThanOrEqual, In, LessThanOrEqual
 from pyiceberg.table import Table
 
-from pipelines.aois.gadm import GADM_REVISION_SUFFIX
 from pipelines.aois.sources import aoi_geoparquet_uri_by_name
 from pipelines.globals import ANALYTICS_BUCKET, GADM_AOIS_URI
-from pipelines.subscription_emails.stages import (
-    DASHBOARD_URL,
+from pipelines.subscription_emails import subscriptions as subscriptions_module
+from pipelines.subscription_emails.formatting import (
     DASHBOARDS_URL,
     MANAGE_URL,
     MAX_DASHBOARDS,
-    format_date,
-    format_week,
+    dashboard_url,
+    format_count,
+    format_dates,
 )
+from pipelines.subscription_emails.sent_markers import SentMarkers
 from pipelines.viirs_fire_alerts.firms_area_api import alert_key_columns
 from pipelines.zeno_api import Subscription
 
@@ -78,10 +81,8 @@ EMAILED_ADMIN_COUNTS_URI = (
     f"{VIIRS_FIRE_ALERTS_EMAILS_PREFIX}/emailed_admin_counts.parquet"
 )
 PENDING_PREFIX = f"{VIIRS_FIRE_ALERTS_EMAILS_PREFIX}/pending"
-SENT_MARKERS_PREFIX = f"{VIIRS_FIRE_ALERTS_EMAILS_PREFIX}/sent"
-# Sent markers are only needed while their batch is being sent; they're kept
-# this many days for debugging.
-SENT_MARKER_DAYS = 30
+# Each batch's emails are marked sent per subscriber, with the batch id as run id.
+SENT_MARKERS = SentMarkers(f"{VIIRS_FIRE_ALERTS_EMAILS_PREFIX}/sent")
 
 
 def _fs(uri: str) -> tuple[fsspec.AbstractFileSystem, str]:
@@ -91,22 +92,11 @@ def _fs(uri: str) -> tuple[fsspec.AbstractFileSystem, str]:
 def email_subscriptions(
     subscriptions: list[Subscription],
 ) -> tuple[list[Subscription], list[Subscription]]:
-    """Split subscriptions into those the email handles (VIIRS on the AOI types
-    it covers) and the rest. Admin aoi_ids leave out the GADM GID's revision
-    suffix (BRA.22.10_2 -> BRA.22.10), to match the GADM AOIs."""
-    handled, skipped = [], []
-    for subscription in subscriptions:
-        if (
-            subscription.dataset == VIIRS_DATASET
-            and subscription.aoi_type in AOI_GEOMETRY_READERS
-        ):
-            if subscription.aoi_type == "admin":
-                aoi_id = re.sub(GADM_REVISION_SUFFIX, "", subscription.aoi_id)
-                subscription = replace(subscription, aoi_id=aoi_id)
-            handled.append(subscription)
-        else:
-            skipped.append(subscription)
-    return handled, skipped
+    """Split subscriptions into the Fires ones on the AOI types the email covers,
+    and the rest (see subscriptions.email_subscriptions)."""
+    return subscriptions_module.email_subscriptions(
+        subscriptions, VIIRS_DATASET, AOI_GEOMETRY_READERS
+    )
 
 
 # Detections
@@ -335,9 +325,26 @@ def summarize_admin_counts(counts: pd.DataFrame) -> pd.DataFrame:
 
 
 def _read_geoparquet_geometries(uri: str, aoi_ids: list[str]) -> gpd.GeoDataFrame:
-    return gpd.read_parquet(
-        uri, columns=["aoi_id", "geometry"], filters=[("aoi_id", "in", aoi_ids)]
+    """The geometries of these aoi_ids from an AOI GeoParquet. The AOI files
+    aren't sorted by aoi_id, so a filter on it can't skip any row groups, and
+    would read every geometry (5 GB for WDPA). So this reads the aoi_id column
+    first, then the geometries of only the row groups holding the ids."""
+    filesystem, path = pafs.FileSystem.from_uri(uri)
+    parquet_file = pq.ParquetFile(filesystem.open_input_file(path), pre_buffer=True)
+    ids = parquet_file.read(columns=["aoi_id"]).column("aoi_id")
+    rows = np.flatnonzero(pc.is_in(ids, value_set=pa.array(aoi_ids)))
+    row_group_ends = np.cumsum(
+        [
+            parquet_file.metadata.row_group(i).num_rows
+            for i in range(parquet_file.num_row_groups)
+        ]
     )
+    row_groups = np.unique(np.searchsorted(row_group_ends, rows, side="right"))
+    table = parquet_file.read_row_groups(
+        row_groups.tolist(), columns=["aoi_id", "geometry"]
+    )
+    table = table.filter(pc.is_in(table.column("aoi_id"), value_set=pa.array(aoi_ids)))
+    return gpd.GeoDataFrame.from_arrow(table)
 
 
 def read_custom_aoi_geometries(aoi_ids: list[str]) -> gpd.GeoDataFrame:
@@ -421,17 +428,6 @@ def count_detections(detections: pd.DataFrame, aois: gpd.GeoDataFrame) -> pd.Dat
 # Emails
 
 
-def format_dates(first: date, last: date) -> str:
-    """E.g. "7 Dec 2026" or "6 – 7 Dec 2026"."""
-    if first == last:
-        return format_date(last)
-    return format_week(first, last)
-
-
-def format_count(count: int) -> str:
-    return f"{count:,}"
-
-
 def build_emails(
     subscriptions: list[Subscription],
     counts: dict[str, pd.DataFrame],
@@ -487,7 +483,7 @@ def build_emails(
                 {
                     "dashboard_id": d["dashboard_id"],
                     "name": d["name"],
-                    "url": DASHBOARD_URL.format(dashboard_id=d["dashboard_id"]),
+                    "url": dashboard_url(d["dashboard_id"]),
                     "total": format_count(d["total"]),
                     "high": format_count(d["high"]),
                     "nominal": format_count(d["nominal"]),
@@ -498,58 +494,7 @@ def build_emails(
     return emails
 
 
-# Sent markers
-
-
-def _email_hash(email: str) -> str:
-    # Hashed to keep addresses out of S3 keys.
-    return hashlib.sha256(email.encode("utf-8")).hexdigest()[:16]
-
-
-def sent_marker_uri(batch_id: str, email: str) -> str:
-    """The uri marking a batch's email as sent to a subscriber."""
-    return f"{SENT_MARKERS_PREFIX}/{batch_id}/{_email_hash(email)}.json"
-
-
-def list_sent_markers(batch_id: str) -> set[str]:
-    """The file names of a batch's sent markers."""
-    fs, path = _fs(f"{SENT_MARKERS_PREFIX}/{batch_id}")
-    if not fs.exists(path):
-        return set()
-    return {p.rsplit("/", 1)[-1] for p in fs.ls(path, detail=False)}
-
-
-def select_unsent_subscriptions(
-    subscriptions: list[Subscription], batch_id: str, sent_markers: set[str]
-) -> list[Subscription]:
-    """The subscriptions of subscribers not yet sent the batch's email."""
-    return [
-        s
-        for s in subscriptions
-        if sent_marker_uri(batch_id, s.user_email).rsplit("/", 1)[-1]
-        not in sent_markers
-    ]
-
-
-def mark_sent(batch_id: str, email: str, results: dict) -> None:
-    fs, path = _fs(sent_marker_uri(batch_id, email))
-    fs.makedirs(fs._parent(path), exist_ok=True)
-    with fs.open(path, "w") as f:
-        json.dump(results, f)
-
-
 def delete_old_sent_markers(today: date) -> int:
     """Delete the sent markers of batches made more than SENT_MARKER_DAYS days
     before today, and return how many batches' markers were deleted."""
-    fs, path = _fs(SENT_MARKERS_PREFIX)
-    if not fs.exists(path):
-        return 0
-    cutoff = today - timedelta(days=SENT_MARKER_DAYS)
-    old = [
-        p
-        for p in fs.ls(path, detail=False)
-        if batch_date(p.rstrip("/").rsplit("/", 1)[-1]) < cutoff
-    ]
-    for batch_path in old:
-        fs.rm(batch_path, recursive=True)
-    return len(old)
+    return SENT_MARKERS.delete_old(today, batch_date)

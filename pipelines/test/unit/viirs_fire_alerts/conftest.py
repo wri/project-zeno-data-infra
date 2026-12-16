@@ -1,5 +1,6 @@
 import pytest
 
+from pipelines.subscription_emails.sent_markers import SentMarkers
 from pipelines.viirs_fire_alerts import emails
 
 
@@ -15,5 +16,5 @@ def email_state(tmp_path, monkeypatch):
         emails, "EMAILED_ADMIN_COUNTS_URI", f"{root}/emailed_admin_counts.parquet"
     )
     monkeypatch.setattr(emails, "PENDING_PREFIX", f"{root}/pending")
-    monkeypatch.setattr(emails, "SENT_MARKERS_PREFIX", f"{root}/sent")
+    monkeypatch.setattr(emails, "SENT_MARKERS", SentMarkers(f"{root}/sent"))
     return root

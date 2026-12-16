@@ -18,10 +18,12 @@ from pipelines.aois.sources import aoi_sources
 from pipelines.carbon_flux.prefect_flows import carbon_flow
 from pipelines.disturbance.prefect_flows import dist_flow
 from pipelines.grasslands.prefect_flows import grasslands_flow
-from pipelines.integrated_alerts.prefect_flows import integrated_alerts_flow
+from pipelines.integrated_alerts.prefect_flows import (
+    integrated_alerts_emails_flow,
+    integrated_alerts_flow,
+)
 from pipelines.land_ghg_inventory.prefect_flows import land_ghg_inventory_flow
 from pipelines.natural_lands.prefect_flows import nl_flow as nl_prefect_flow
-from pipelines.subscription_emails.prefect_flows import subscription_emails_flow
 from pipelines.tree_cover_loss.prefect_flows import tcl_flow
 from pipelines.viirs_fire_alerts.prefect_flows import (
     viirs_emails_flow,
@@ -173,7 +175,7 @@ def run_integrated_alerts_emails(
 ) -> list[str]:
     # version, overwrite and is_latest aren't used: the emails are always for the
     # latest integrated alerts version, and re-running only sends unsent emails.
-    count = subscription_emails_flow.subscription_emails_flow(
+    count = integrated_alerts_emails_flow.integrated_alerts_emails_flow(
         send_emails=send_emails, test_recipient=test_recipient
     )
     return [f"{count} subscription emails"]

@@ -9,6 +9,7 @@ from prefect.testing.utilities import prefect_test_harness
 from pyiceberg.catalog.sql import SqlCatalog
 from shapely.geometry import box
 
+from pipelines.subscription_emails import sending
 from pipelines.viirs_fire_alerts import admin_counts, emails
 from pipelines.viirs_fire_alerts.iceberg_alert_store import IcebergAlertStore
 from pipelines.viirs_fire_alerts.prefect_flows import viirs_emails_flow
@@ -119,8 +120,8 @@ def sparkpost(monkeypatch, store, email_state):
     """Run the flow against the test table, with state under tmp_path, the
     fixed subscriptions and areas, and a fake SparkPost."""
     fake = FakeSparkPost()
-    monkeypatch.setattr(viirs_emails_flow, "SparkPostClient", fake)
-    monkeypatch.setattr(viirs_emails_flow, "get_secret", lambda _: "key")
+    monkeypatch.setattr(sending, "SparkPostClient", fake)
+    monkeypatch.setattr(sending, "get_secret", lambda _: "key")
     monkeypatch.setattr(
         viirs_emails_flow.list_subscriptions_task, "fn", lambda: SUBSCRIPTIONS
     )

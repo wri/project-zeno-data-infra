@@ -218,37 +218,14 @@ def test_new_batch_id_is_the_utc_time():
     assert emails.batch_date("20261207T060512Z") == date(2026, 12, 7)
 
 
-def test_subscribers_already_sent_the_batch_are_left_out(email_state):
-    subscriptions = [
-        _subscription("a@x.org", "d1", "BRA.16"),
-        _subscription("b@x.org", "d2", "PER.17"),
-    ]
-    emails.mark_sent("20261207T060512Z", "a@x.org", {"id": "1"})
-
-    unsent = emails.select_unsent_subscriptions(
-        subscriptions,
-        "20261207T060512Z",
-        emails.list_sent_markers("20261207T060512Z"),
-    )
-
-    assert unsent == subscriptions[1:]
-    assert emails.list_sent_markers("20261208T060000Z") == set()
-
-
-def test_sent_marker_uri_hides_email_address(email_state):
-    uri = emails.sent_marker_uri("20261207T060512Z", "a@x.org")
-    assert "a@x.org" not in uri
-    assert re.fullmatch(r".*/sent/20261207T060512Z/[0-9a-f]{16}\.json", uri)
-
-
-def test_old_sent_markers_are_deleted(email_state):
-    emails.mark_sent("20261101T060000Z", "a@x.org", {})
-    emails.mark_sent("20261201T060000Z", "a@x.org", {})
+def test_sent_markers_of_batches_over_30_days_old_are_deleted(email_state):
+    emails.SENT_MARKERS.mark_sent("20261101T060000Z", "a@x.org", ["admin"], {})
+    emails.SENT_MARKERS.mark_sent("20261201T060000Z", "a@x.org", ["admin"], {})
 
     assert emails.delete_old_sent_markers(date(2026, 12, 7)) == 1
 
-    assert emails.list_sent_markers("20261101T060000Z") == set()
-    assert len(emails.list_sent_markers("20261201T060000Z")) == 1
+    assert emails.SENT_MARKERS.list_sent("20261101T060000Z") == set()
+    assert len(emails.SENT_MARKERS.list_sent("20261201T060000Z")) == 1
 
 
 def test_count_detections_by_aoi_and_confidence():
@@ -283,6 +260,37 @@ def test_count_detections_without_detections_in_any_aoi_is_empty():
 
     assert emails.count_detections(detections, aois).empty
     assert emails.count_detections(detections.iloc[:0], aois).empty
+
+
+def test_geoparquet_geometries_are_read_from_the_row_groups_with_the_ids(tmp_path):
+    uri = str(tmp_path / "aois.parquet")
+    aois = gpd.GeoDataFrame(
+        {"aoi_id": ["c", "a", "d", "b", "e"], "name": list("CADBE")},
+        geometry=[box(i, 0, i + 1, 1) for i in range(5)],
+        crs="EPSG:4326",
+    )
+    # Unsorted ids, two rows per row group.
+    aois.to_parquet(uri, row_group_size=2)
+
+    read = emails._read_geoparquet_geometries(uri, ["a", "e", "missing"])
+
+    assert list(read.columns) == ["aoi_id", "geometry"]
+    assert read.crs == "EPSG:4326"
+    assert dict(zip(read.aoi_id, read.geometry)) == {
+        "a": box(1, 0, 2, 1),
+        "e": box(4, 0, 5, 1),
+    }
+
+
+def test_geoparquet_geometries_of_no_matching_ids_are_empty(tmp_path):
+    uri = str(tmp_path / "aois.parquet")
+    gpd.GeoDataFrame(
+        {"aoi_id": ["a"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:4326"
+    ).to_parquet(uri)
+
+    read = emails._read_geoparquet_geometries(uri, ["missing"])
+
+    assert read.empty
 
 
 def test_custom_aoi_geometries_are_read_from_the_saved_table(custom_aoi_table):
@@ -357,13 +365,6 @@ def test_build_emails_matches_sample_email():
             ],
         }
     }
-
-
-def test_format_dates_of_one_or_several_days():
-    assert emails.format_dates(date(2026, 12, 7), date(2026, 12, 7)) == "7 Dec 2026"
-    assert emails.format_dates(date(2026, 11, 30), date(2026, 12, 7)) == (
-        "30 Nov – 7 Dec 2026"
-    )
 
 
 def test_build_emails_leaves_out_dashboards_and_subscribers_without_detections():
