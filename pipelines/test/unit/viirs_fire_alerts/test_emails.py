@@ -213,9 +213,15 @@ def test_summarize_admin_counts_by_area():
 
 
 def test_new_batch_id_is_the_utc_time():
-    now = datetime(2026, 12, 7, 6, 5, 12, tzinfo=timezone.utc)
-    assert emails.new_batch_id(now) == "20261207T060512Z"
-    assert emails.batch_date("20261207T060512Z") == date(2026, 12, 7)
+    now = datetime(2026, 12, 7, 6, 5, 12, 345678, tzinfo=timezone.utc)
+    assert emails.new_batch_id(now) == "20261207T060512.345678Z"
+    assert emails.batch_date("20261207T060512.345678Z") == date(2026, 12, 7)
+
+
+def test_batches_made_within_a_second_have_different_ids():
+    first = datetime(2026, 12, 7, 6, 5, 12, 1, tzinfo=timezone.utc)
+    second = datetime(2026, 12, 7, 6, 5, 12, 2, tzinfo=timezone.utc)
+    assert emails.new_batch_id(first) != emails.new_batch_id(second)
 
 
 def test_sent_markers_of_batches_over_30_days_old_are_deleted(email_state):

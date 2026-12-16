@@ -156,11 +156,14 @@ def write_emailed_detections(detections: pd.DataFrame, start: date) -> None:
 
 
 def new_batch_id(now: datetime) -> str:
-    return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    """A batch id like 20261207T060512.123456Z. To the microsecond, so that a
+    run that finishes a pending batch never gives its new batch the same id
+    (whose sent markers would then skip the new batch's emails)."""
+    return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
 
 
 def batch_date(batch_id: str) -> date:
-    return datetime.strptime(batch_id, "%Y%m%dT%H%M%SZ").date()
+    return datetime.strptime(batch_id[:8], "%Y%m%d").date()
 
 
 @dataclass(frozen=True)
