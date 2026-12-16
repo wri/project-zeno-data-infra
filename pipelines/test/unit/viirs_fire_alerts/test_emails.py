@@ -4,8 +4,10 @@ from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
+import pyarrow.parquet as pq
 from shapely.geometry import box
 
+from pipelines.aois.stages import write_geoparquet
 from pipelines.test.unit.conftest import custom_aoi_rows
 from pipelines.viirs_fire_alerts import emails
 from pipelines.zeno_api import Subscription
@@ -268,31 +270,69 @@ def test_count_detections_without_detections_in_any_aoi_is_empty():
     assert emails.count_detections(detections.iloc[:0], aois).empty
 
 
-def test_geoparquet_geometries_are_read_from_the_row_groups_with_the_ids(tmp_path):
-    uri = str(tmp_path / "aois.parquet")
-    aois = gpd.GeoDataFrame(
-        {"aoi_id": ["c", "a", "d", "b", "e"], "name": list("CADBE")},
-        geometry=[box(i, 0, i + 1, 1) for i in range(5)],
+def _aois(ids):
+    """AOIs spread west to east, so a spatial sort keeps this order."""
+    return gpd.GeoDataFrame(
+        {"aoi_id": ids},
+        geometry=[box(10 * i, 0, 10 * i + 1, 1) for i in range(len(ids))],
         crs="EPSG:4326",
     )
-    # Unsorted ids, two rows per row group.
-    aois.to_parquet(uri, row_group_size=2)
 
-    read = emails._read_geoparquet_geometries(uri, ["a", "e", "missing"])
+
+def _read_row_groups_recorder(monkeypatch):
+    read = []
+    original = pq.ParquetFile.read_row_groups
+
+    def read_row_groups(self, row_groups, *args, **kwargs):
+        read.append(list(row_groups))
+        return original(self, row_groups, *args, **kwargs)
+
+    monkeypatch.setattr(pq.ParquetFile, "read_row_groups", read_row_groups)
+    return read
+
+
+def test_geoparquet_geometries_are_read_by_the_row_group_index(tmp_path, monkeypatch):
+    uri = str(tmp_path / "aois.parquet")
+    # Ids out of order, written as the AOI pipeline does: sorted spatially,
+    # with an index of each id's row group.
+    write_geoparquet(
+        _aois(["c", "a", "d", "b", "e"]),
+        uri,
+        str(tmp_path / emails.ROW_GROUP_INDEX_NAME),
+        row_group_bytes=200,
+    )
+    assert pq.ParquetFile(uri).num_row_groups > 2
+    read_row_groups = _read_row_groups_recorder(monkeypatch)
+
+    read = emails._read_geoparquet_geometries(uri, ["a", "missing"])
 
     assert list(read.columns) == ["aoi_id", "geometry"]
     assert read.crs == "EPSG:4326"
+    assert dict(zip(read.aoi_id, read.geometry)) == {"a": box(10, 0, 11, 1)}
+    (row_groups,) = read_row_groups
+    assert len(row_groups) == 1
+
+
+def test_geoparquet_geometries_without_an_index_use_id_statistics(
+    tmp_path, monkeypatch
+):
+    uri = str(tmp_path / "aois.parquet")
+    # Sorted by id, like the GADM AOIs, with two rows per row group.
+    _aois(["a", "b", "c", "d", "e"]).to_parquet(uri, row_group_size=2)
+    read_row_groups = _read_row_groups_recorder(monkeypatch)
+
+    read = emails._read_geoparquet_geometries(uri, ["c", "e"])
+
     assert dict(zip(read.aoi_id, read.geometry)) == {
-        "a": box(1, 0, 2, 1),
-        "e": box(4, 0, 5, 1),
+        "c": box(20, 0, 21, 1),
+        "e": box(40, 0, 41, 1),
     }
+    assert read_row_groups == [[1, 2]]
 
 
 def test_geoparquet_geometries_of_no_matching_ids_are_empty(tmp_path):
     uri = str(tmp_path / "aois.parquet")
-    gpd.GeoDataFrame(
-        {"aoi_id": ["a"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:4326"
-    ).to_parquet(uri)
+    _aois(["a"]).to_parquet(uri)
 
     read = emails._read_geoparquet_geometries(uri, ["missing"])
 

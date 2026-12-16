@@ -37,7 +37,6 @@ from typing import Callable, Optional
 
 import fsspec
 import geopandas as gpd
-import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -326,28 +325,51 @@ def summarize_admin_counts(counts: pd.DataFrame) -> pd.DataFrame:
 
 # Counts by area
 
+# The index of each aoi_id's row group, written beside an AOI GeoParquet.
+ROW_GROUP_INDEX_NAME = "aoi_row_groups.parquet"
+
 
 def _read_geoparquet_geometries(uri: str, aoi_ids: list[str]) -> gpd.GeoDataFrame:
-    """The geometries of these aoi_ids from an AOI GeoParquet. The AOI files
-    aren't sorted by aoi_id, so a filter on it can't skip any row groups, and
-    would read every geometry (5 GB for WDPA). So this reads the aoi_id column
-    first, then the geometries of only the row groups holding the ids."""
+    """The geometries of these aoi_ids from an AOI GeoParquet, reading only the
+    row groups that hold them.
+
+    The AOI pipeline (pipelines/aois/stages.write_geoparquet) sorts the files
+    spatially, for the API's queries of the AOIs in an area, so their aoi_id
+    statistics can't narrow a read by id (a filter on aoi_id would read all 5 GB
+    of WDPA). It writes an index of each id's row group beside each file
+    (aoi_row_groups.parquet), which is used instead, as the API does. A file
+    without an index, like the GADM AOIs, which are sorted by id, is narrowed
+    by its aoi_id statistics."""
     filesystem, path = pafs.FileSystem.from_uri(uri)
-    parquet_file = pq.ParquetFile(filesystem.open_input_file(path), pre_buffer=True)
-    ids = parquet_file.read(columns=["aoi_id"]).column("aoi_id")
-    rows = np.flatnonzero(pc.is_in(ids, value_set=pa.array(aoi_ids)))
-    row_group_ends = np.cumsum(
-        [
-            parquet_file.metadata.row_group(i).num_rows
-            for i in range(parquet_file.num_row_groups)
-        ]
-    )
-    row_groups = np.unique(np.searchsorted(row_group_ends, rows, side="right"))
-    table = parquet_file.read_row_groups(
-        row_groups.tolist(), columns=["aoi_id", "geometry"]
-    )
-    table = table.filter(pc.is_in(table.column("aoi_id"), value_set=pa.array(aoi_ids)))
+    parquet_file = pq.ParquetFile(path, filesystem=filesystem, pre_buffer=True)
+    ids = pa.array(aoi_ids, type=pa.string())
+    index_path = path.rsplit("/", 1)[0] + "/" + ROW_GROUP_INDEX_NAME
+    if filesystem.get_file_info(index_path).type == pafs.FileType.File:
+        index = pq.read_table(index_path, filesystem=filesystem)
+        listed = index.filter(pc.is_in(index["aoi_id"], value_set=ids))
+        row_groups = sorted(set(listed["row_group"].to_pylist()))
+    else:
+        row_groups = _row_groups_spanning(parquet_file.metadata, aoi_ids)
+    table = parquet_file.read_row_groups(row_groups, columns=["aoi_id", "geometry"])
+    table = table.filter(pc.is_in(table["aoi_id"], value_set=ids))
     return gpd.GeoDataFrame.from_arrow(table)
+
+
+def _row_groups_spanning(metadata: pq.FileMetaData, aoi_ids: list[str]) -> list[int]:
+    """The row groups whose aoi_id range covers any of the ids (or that have no
+    aoi_id statistics). Selective only in a file sorted by id."""
+    names = [metadata.schema.column(i).path for i in range(metadata.num_columns)]
+    column = names.index("aoi_id")
+    spanning = []
+    for group in range(metadata.num_row_groups):
+        statistics = metadata.row_group(group).column(column).statistics
+        if (
+            statistics is None
+            or not statistics.has_min_max
+            or any(statistics.min <= aoi_id <= statistics.max for aoi_id in aoi_ids)
+        ):
+            spanning.append(group)
+    return spanning
 
 
 def read_custom_aoi_geometries(aoi_ids: list[str]) -> gpd.GeoDataFrame:
