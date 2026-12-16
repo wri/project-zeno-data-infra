@@ -96,10 +96,10 @@ class ViirsFireAlertsAnalyzer(Analyzer):
     ) -> Dict[str, list]:
         """Count the alert points in each custom area, over the request's days
         that the admin counts hold."""
-        # The raw points still hold the partial newest day, which the admin
-        # counts leave out; counting the same days keeps both in step.
         if first_alert_date is None or latest_alert_date is None:
             return {column: [] for column in RESULT_COLUMNS}
+        # The raw points still hold the partial newest day, which the admin
+        # counts leave out; counting the same days keeps both in step.
         start_date = max(
             parse_date(analytics_in.start_date), parse_date(first_alert_date)
         )
