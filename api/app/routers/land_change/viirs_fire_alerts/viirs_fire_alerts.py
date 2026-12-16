@@ -174,9 +174,6 @@ async def create(
     version: str = Depends(get_latest_viirs_fire_alerts_version),
 ):
     await reject_unsaved_custom_aois(data.aoi, get_custom_aoi_repository)
-    # A window reaching past the data isn't an error: the counts stop at the
-    # data's first and latest dates, which the result's metadata states.
-    # Windows counted back from today can start a day before the data.
     data._version = version
     return await create_analysis(
         data=data,
