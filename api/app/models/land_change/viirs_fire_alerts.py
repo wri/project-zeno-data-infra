@@ -1,10 +1,14 @@
 from datetime import date, datetime
-from typing import ClassVar, List, Literal, Optional, get_args
+from typing import Annotated, ClassVar, List, Literal, Optional, Union, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn
-from app.models.common.areas_of_interest import AdminAreaOfInterest
+from app.models.common.areas_of_interest import (
+    AdminAreaOfInterest,
+    CustomAreaOfInterest,
+    SavedCustomAreaOfInterest,
+)
 from app.models.common.base import Response, StrictBaseModel
 
 ANALYTICS_NAME = "viirs_fire_alerts"
@@ -12,9 +16,9 @@ AlertConfidence = Literal["low", "nominal", "high"]
 CONFIDENCE_ORDER: tuple[AlertConfidence, ...] = get_args(AlertConfidence)
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
 DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
-# Custom areas come with PZB-1634.
-ONLY_ADMIN_AREAS = (
-    "VIIRS fire alerts support only admin areas (GADM levels 0 to 2) for now."
+UNSUPPORTED_AREA_TYPE = (
+    "VIIRS fire alerts support admin areas (GADM levels 0 to 2) and custom "
+    "areas (custom_aoi or feature_collection)."
 )
 
 
@@ -28,10 +32,16 @@ class ViirsAdminAoi(AdminAreaOfInterest):
     max_admin_level: ClassVar[int] = 2
 
 
+# Admin areas are read from precomputed counts; custom areas are counted on the
+# fly from the alert points.
+ViirsAoi = Union[ViirsAdminAoi, SavedCustomAreaOfInterest, CustomAreaOfInterest]
+SUPPORTED_AREA_TYPES = ("admin", "custom_aoi", "feature_collection")
+
+
 class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
     _analytics_name: str = PrivateAttr(default=ANALYTICS_NAME)
     _version: str = PrivateAttr(default="v20261201")
-    aoi: ViirsAdminAoi = Field(
+    aoi: Annotated[ViirsAoi, Field(discriminator="type")] = Field(
         ...,
         title="AOI",
         description="AOI to count in.",
@@ -53,7 +63,8 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         description=(
             "Must be in YYYY-MM-DD date format, on or after start_date. An end "
             "date after the data is allowed, and the result's metadata states "
-            "latest_alert_date, where the counts end."
+            "latest_alert_date, where the counts end. Custom areas are counted "
+            "over the same days."
         ),
         pattern=DATE_REGEX,
         examples=["2024-12-31"],
@@ -67,11 +78,11 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
 
     @field_validator("aoi", mode="before")
     @classmethod
-    def only_admin_areas(cls, aoi):
+    def only_supported_area_types(cls, aoi):
         # Runs before the AOI's own validation, to replace Pydantic's
-        # "Input should be 'admin'" with what to do about it.
-        if isinstance(aoi, dict) and aoi.get("type", "admin") != "admin":
-            raise ValueError(ONLY_ADMIN_AREAS)
+        # union error with what to do about it.
+        if isinstance(aoi, dict) and aoi.get("type") not in SUPPORTED_AREA_TYPES:
+            raise ValueError(UNSUPPORTED_AREA_TYPE)
         return aoi
 
     @field_validator("alert_confidence", mode="after")

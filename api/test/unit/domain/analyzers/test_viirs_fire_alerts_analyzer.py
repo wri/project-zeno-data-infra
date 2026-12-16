@@ -1,20 +1,31 @@
-"""Analyzer for VIIRS fire alert counts in admin areas (PZB-1633).
+"""Analyzer for VIIRS fire alert counts: admin areas from the precomputed
+counts (PZB-1633), custom areas counted on the fly from alert points (PZB-1634).
 
-Each test writes a tiny parquet in the layout the pipeline writes
+Each test writes a tiny counts parquet in the layout the pipeline writes
 (pipelines/viirs_fire_alerts/admin_counts.py) and queries it with real DuckDB,
-so nothing touches AWS. Ordered for TDD: make each pass, in order, with the
-smallest change.
+so nothing touches AWS. Alert points and custom area geometries come from
+in-memory fakes.
 """
 
 from datetime import date
+from typing import Dict, Sequence
 
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from shapely.geometry import Polygon, box
+from shapely.geometry.base import BaseGeometry
 
 from app.domain.analyzers.viirs_fire_alerts_analyzer import ViirsFireAlertsAnalyzer
 from app.domain.models.analysis import Analysis
+from app.domain.repositories.aoi_geometry_repository import (
+    AoiGeometryRepository,
+    Bounds,
+)
+from app.domain.repositories.fire_alert_points_repository import (
+    FireAlertPointsRepository,
+)
 from app.infrastructure.external_services.duck_db_query_service import (
     DuckDbPrecalcQueryService,
 )
@@ -49,12 +60,50 @@ def write_counts_table(path, rows):
     return path
 
 
-def make_analyzer(table_path) -> ViirsFireAlertsAnalyzer:
-    # How the analyzer is built is your call; keeping it here means changing it
-    # touches one place. Analyzer.thumbprint() needs input_uris.
+class InMemoryAlertPoints(FireAlertPointsRepository):
+    """Alert points held in memory, filtered as the Iceberg scan filters them."""
+
+    def __init__(self, rows):
+        self.points = pd.DataFrame(
+            rows, columns=["longitude", "latitude", "alert_date", "alert_confidence"]
+        )
+
+    def read_alert_points(
+        self,
+        bounds: Bounds,
+        start_date: date,
+        end_date: date,
+        confidences: Sequence[str],
+    ) -> pd.DataFrame:
+        west, south, east, north = bounds
+        p = self.points
+        return p[
+            p.longitude.between(west, east)
+            & p.latitude.between(south, north)
+            & p.alert_date.between(start_date, end_date)
+            & p.alert_confidence.isin(confidences)
+        ].reset_index(drop=True)
+
+
+class InMemoryGeometries(AoiGeometryRepository):
+    """Saved custom area geometries by id."""
+
+    def __init__(self, geometries: Dict[str, BaseGeometry]):
+        self.geometries = geometries
+
+    async def load(self, aoi):
+        geometries = [self.geometries[aoi_id] for aoi_id in aoi.ids]
+        return geometries, [geometry.area for geometry in geometries]
+
+
+def make_analyzer(table_path, points=(), geometries=None) -> ViirsFireAlertsAnalyzer:
+    # Analyzer.thumbprint() needs input_uris.
     return ViirsFireAlertsAnalyzer(
         counts_table=DuckDbPrecalcQueryService(table_uri=str(table_path)),
+        alert_points=InMemoryAlertPoints(points),
+        aoi_geometry_repository=InMemoryGeometries(geometries or {}),
         input_uris={"admin_results_table_uri": str(table_path)},
+        otf_timeout_seconds=60,
     )
 
 
@@ -270,3 +319,131 @@ class TestViirsFireAlertsAnalyzer:
 
         assert analysis.metadata["first_alert_date"] == "2026-08-05"
         assert analysis.result["alert_count"] == [2, 3]
+
+
+# The counts table holds admin rows only; custom area tests use it for the
+# data's first and latest alert dates, 2026-08-01 to 2026-08-20.
+def write_date_range_table(tmp_path):
+    return write_counts_table(
+        tmp_path / "counts.parquet",
+        [
+            ("BRA", date(2026, 8, 1), "high", 1),
+            ("BRA", date(2026, 8, 20), "high", 1),
+        ],
+    )
+
+
+def make_custom_analysis(aoi, **options) -> Analysis:
+    metadata = ViirsFireAlertsAnalyticsIn(
+        aoi=aoi, start_date="2026-08-01", end_date="2026-08-31", **options
+    ).model_dump()
+    return Analysis(result=None, metadata=metadata, status="pending")
+
+
+def saved_areas(*aoi_ids):
+    return {"type": "custom_aoi", "ids": list(aoi_ids)}
+
+
+# A right triangle under the diagonal from (0, 0) to (2, 2): its bounding box
+# is the square, so (0.5, 1.5) is in the box but outside the triangle.
+TRIANGLE = Polygon([(0, 0), (2, 0), (2, 2)])
+
+
+class TestViirsFireAlertsAnalyzerCustomAreas:
+    @pytest.mark.asyncio
+    async def test_custom_area_counts_only_points_inside_the_polygon(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[
+                (1.5, 0.5, date(2026, 8, 10), "high"),  # inside
+                (1.6, 0.4, date(2026, 8, 10), "high"),  # inside
+                (0.5, 1.5, date(2026, 8, 10), "high"),  # in the box, outside
+            ],
+            geometries={"area-1": TRIANGLE},
+        )
+        analysis = make_custom_analysis(saved_areas("area-1"))
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result == {
+            "aoi_id": ["area-1"],
+            "aoi_type": ["custom_aoi"],
+            "alert_date": ["2026-08-10"],
+            "alert_confidence": ["high"],
+            "alert_count": [2],
+        }
+
+    # The raw points still hold the partial newest day; the admin counts stop
+    # the day before, and custom areas stop with them.
+    @pytest.mark.asyncio
+    async def test_custom_area_counts_stop_at_the_latest_complete_day(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[
+                (1.5, 0.5, date(2026, 8, 20), "high"),  # latest complete day
+                (1.5, 0.5, date(2026, 8, 21), "high"),  # partial newest day
+            ],
+            geometries={"area-1": TRIANGLE},
+        )
+        analysis = make_custom_analysis(saved_areas("area-1"))
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result["alert_date"] == ["2026-08-20"]
+        assert analysis.metadata["latest_alert_date"] == "2026-08-20"
+
+    @pytest.mark.asyncio
+    async def test_overlapping_custom_areas_each_count_a_shared_alert(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[(1.5, 1.5, date(2026, 8, 10), "high")],
+            geometries={"area-1": box(0, 0, 2, 2), "area-2": box(1, 1, 3, 3)},
+        )
+        analysis = make_custom_analysis(saved_areas("area-2", "area-1"))
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result["aoi_id"] == ["area-1", "area-2"]
+        assert analysis.result["alert_count"] == [1, 1]
+
+    @pytest.mark.asyncio
+    async def test_drawn_area_counts_use_the_feature_ids(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[
+                (1.5, 0.5, date(2026, 8, 10), "high"),
+                (1.5, 0.5, date(2026, 8, 10), "nominal"),  # not asked for
+            ],
+        )
+        analysis = make_custom_analysis(
+            {
+                "type": "feature_collection",
+                "feature_collection": {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "properties": {"id": "drawn-1"},
+                            "geometry": TRIANGLE.__geo_interface__,
+                        }
+                    ],
+                },
+            }
+        )
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result["aoi_id"] == ["drawn-1"]
+        assert analysis.result["aoi_type"] == ["feature_collection"]
+        assert analysis.result["alert_count"] == [1]
+
+    @pytest.mark.asyncio
+    async def test_custom_area_without_alerts_gives_empty_columns(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path), geometries={"area-1": TRIANGLE}
+        )
+        analysis = make_custom_analysis(saved_areas("area-1"))
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result == {column: [] for column in RESULT_COLUMNS}
