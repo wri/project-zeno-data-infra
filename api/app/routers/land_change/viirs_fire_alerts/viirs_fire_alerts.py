@@ -139,7 +139,7 @@ def create_analysis_service(
             alert_points=alert_points,
             aoi_geometry_repository=aoi_geometry_repository,
             input_uris=input_uris,
-            otf_timeout_seconds=float(os.environ.get("OTF_TIMEOUT_SECONDS", 600)),
+            otf_timeout_seconds=float(os.environ.get("OTF_TIMEOUT_SECONDS", "600")),
         ),
         event=ANALYTICS_NAME,
     )
