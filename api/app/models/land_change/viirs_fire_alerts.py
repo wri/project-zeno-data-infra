@@ -35,7 +35,9 @@ class ViirsAdminAoi(AdminAreaOfInterest):
 # Admin areas are read from precomputed counts; custom areas are counted on the
 # fly from the alert points.
 ViirsAoi = Union[ViirsAdminAoi, SavedCustomAreaOfInterest, CustomAreaOfInterest]
-SUPPORTED_AREA_TYPES = ("admin", "custom_aoi", "feature_collection")
+SUPPORTED_AREA_TYPES = tuple(
+    aoi_model.model_fields["type"].default for aoi_model in get_args(ViirsAoi)
+)
 
 
 class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
