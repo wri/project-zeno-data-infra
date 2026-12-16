@@ -108,7 +108,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
             return {column: [] for column in RESULT_COLUMNS}
 
         areas = await self.read_areas(analytics_in)
-        points = await asyncio.to_thread(
+        alerts = await asyncio.to_thread(
             self.alert_points.read_alert_points,
             tuple(areas.total_bounds),
             start_date,
@@ -116,7 +116,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
             analytics_in.alert_confidence,
         )
         counts = await asyncio.to_thread(
-            count_alerts_in_areas, points, areas, analytics_in.aoi.type
+            count_alerts_in_areas, alerts, areas, analytics_in.aoi.type
         )
         return counts.to_dict(orient="list")
 
@@ -161,19 +161,19 @@ class ViirsFireAlertsAnalyzer(Analyzer):
 
 
 def count_alerts_in_areas(
-    points: pd.DataFrame, areas: gpd.GeoDataFrame, aoi_type: str
+    alerts: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, aoi_type: str
 ) -> pd.DataFrame:
     """Count alert points per area, date and confidence, in the admin result's
     columns and order. A point in two overlapping areas counts in both."""
     # The same join as the admin counts pipeline, so a point exactly on an
     # edge is left out of both.
-    alerts = gpd.GeoDataFrame(
-        points[["alert_date", "alert_confidence"]],
-        geometry=gpd.points_from_xy(points.longitude, points.latitude),
-        crs=areas.crs,
-    )
     joined = alerts.sjoin(areas[["aoi_id", "geometry"]], predicate="within")
-    counts = joined.groupby(GROUP_COLUMNS).size().rename("alert_count").reset_index()
+    counts = (
+        joined.groupby(GROUP_COLUMNS, observed=True)
+        .size()
+        .rename("alert_count")
+        .reset_index()
+    )
     counts["alert_date"] = pd.to_datetime(counts.alert_date).dt.strftime("%Y-%m-%d")
     counts["aoi_type"] = aoi_type
     return counts[RESULT_COLUMNS].sort_values(GROUP_COLUMNS, ignore_index=True)

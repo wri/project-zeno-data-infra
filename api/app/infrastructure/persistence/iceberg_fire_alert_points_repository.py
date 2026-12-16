@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Callable, Sequence
 
-import pandas as pd
+import geopandas as gpd
 from pyiceberg.catalog import Catalog
 from pyiceberg.expressions import And, GreaterThanOrEqual, In, LessThanOrEqual
 
@@ -30,7 +30,7 @@ class IcebergFireAlertPointsRepository(FireAlertPointsRepository):
         start_date: date,
         end_date: date,
         confidences: Sequence[str],
-    ) -> pd.DataFrame:
+    ) -> gpd.GeoDataFrame:
         west, south, east, north = bounds
         # The table is sorted by S2 cell, so file statistics on longitude and
         # latitude skip most files outside the bounds.
@@ -43,19 +43,26 @@ class IcebergFireAlertPointsRepository(FireAlertPointsRepository):
             LessThanOrEqual("latitude", north),
             In("confidence", {CONFIDENCE_CODES[name] for name in confidences}),
         )
-        rows = (
+        alerts = (
             self.catalog()
             .load_table(self.table_name)
             .scan(row_filter=row_filter, selected_fields=ALERT_COLUMNS)
             .to_arrow()
-            .select(list(ALERT_COLUMNS))
-            .to_pandas()
         )
-        return pd.DataFrame(
+        # Three codes at most, so rename the categories rather than each row.
+        confidence = (
+            alerts["confidence"]
+            .to_pandas()
+            .astype("category")
+            .cat.rename_categories(CONFIDENCE_NAMES)
+        )
+        return gpd.GeoDataFrame(
             {
-                "longitude": rows.longitude,
-                "latitude": rows.latitude,
-                "alert_date": rows.acq_date,
-                "alert_confidence": rows.confidence.map(CONFIDENCE_NAMES),
-            }
+                "alert_date": alerts["acq_date"].to_pandas(),
+                "alert_confidence": confidence,
+            },
+            geometry=gpd.points_from_xy(
+                alerts["longitude"].to_numpy(), alerts["latitude"].to_numpy()
+            ),
+            crs=4326,
         )

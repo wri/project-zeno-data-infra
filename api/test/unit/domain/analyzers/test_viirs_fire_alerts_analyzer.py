@@ -10,6 +10,7 @@ in-memory fakes.
 from datetime import date
 from typing import Dict, Sequence
 
+import geopandas as gpd
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -64,8 +65,11 @@ class InMemoryAlertPoints(FireAlertPointsRepository):
     """Alert points held in memory, filtered as the Iceberg scan filters them."""
 
     def __init__(self, rows):
-        self.points = pd.DataFrame(
-            rows, columns=["longitude", "latitude", "alert_date", "alert_confidence"]
+        longitudes, latitudes, dates, confidences = zip(*rows) if rows else ([],) * 4
+        self.alerts = gpd.GeoDataFrame(
+            {"alert_date": list(dates), "alert_confidence": list(confidences)},
+            geometry=gpd.points_from_xy(longitudes, latitudes),
+            crs=4326,
         )
 
     def read_alert_points(
@@ -74,14 +78,14 @@ class InMemoryAlertPoints(FireAlertPointsRepository):
         start_date: date,
         end_date: date,
         confidences: Sequence[str],
-    ) -> pd.DataFrame:
+    ) -> gpd.GeoDataFrame:
         west, south, east, north = bounds
-        p = self.points
-        return p[
-            p.longitude.between(west, east)
-            & p.latitude.between(south, north)
-            & p.alert_date.between(start_date, end_date)
-            & p.alert_confidence.isin(confidences)
+        alerts = self.alerts
+        return alerts[
+            alerts.geometry.x.between(west, east)
+            & alerts.geometry.y.between(south, north)
+            & alerts.alert_date.between(start_date, end_date)
+            & alerts.alert_confidence.isin(confidences)
         ].reset_index(drop=True)
 
 

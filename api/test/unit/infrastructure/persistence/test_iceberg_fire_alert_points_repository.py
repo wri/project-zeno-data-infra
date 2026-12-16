@@ -62,13 +62,11 @@ def test_reads_only_points_in_bounds_dates_and_confidences(catalog):
     )
     repository = IcebergFireAlertPointsRepository(lambda: catalog, TABLE)
 
-    points = repository.read_alert_points(
+    alerts = repository.read_alert_points(
         (0, 0, 1, 1), date(2026, 8, 1), date(2026, 8, 20), ["high", "nominal"]
-    )
+    ).sort_values("alert_confidence")
 
-    assert points.sort_values("alert_confidence").to_dict(orient="list") == {
-        "longitude": [0.5, 0.5],
-        "latitude": [0.5, 0.5],
-        "alert_date": [date(2026, 8, 10), date(2026, 8, 10)],
-        "alert_confidence": ["high", "nominal"],
-    }
+    assert alerts.crs == "EPSG:4326"
+    assert list(zip(alerts.geometry.x, alerts.geometry.y)) == [(0.5, 0.5)] * 2
+    assert list(alerts.alert_date) == [date(2026, 8, 10)] * 2
+    assert list(alerts.alert_confidence) == ["high", "nominal"]
