@@ -110,7 +110,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         areas = await self.read_areas(analytics_in)
         alerts = await asyncio.to_thread(
             self.alert_points.read_alert_points,
-            tuple(areas.total_bounds),
+            list(areas.bounds.itertuples(index=False, name=None)),
             start_date,
             end_date,
             analytics_in.alert_confidence,
@@ -124,7 +124,8 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         self, analytics_in: ViirsFireAlertsAnalyticsIn
     ) -> gpd.GeoDataFrame:
         """Read the request's custom areas as aoi_id and geometry: a drawn area
-        from its features, a saved one from the geometry repository."""
+        from its features, a saved one from the geometry repository, once per
+        id."""
         aoi = analytics_in.aoi
         if aoi.type == "feature_collection":
             geometries = [
@@ -132,6 +133,9 @@ class ViirsFireAlertsAnalyzer(Analyzer):
                 for feature in aoi.feature_collection["features"]
             ]
         else:
+            # A repeated id would load its area twice and count its alerts
+            # twice; drawn areas already reject repeated feature ids.
+            aoi = aoi.model_copy(update={"ids": list(dict.fromkeys(aoi.ids))})
             geometries, _ = await self.aoi_geometry_repository.load(aoi)
         return gpd.GeoDataFrame({"aoi_id": aoi.ids}, geometry=geometries, crs=4326)
 

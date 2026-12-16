@@ -1,9 +1,17 @@
 from datetime import date
+from functools import reduce
 from typing import Callable, Sequence
 
 import geopandas as gpd
 from pyiceberg.catalog import Catalog
-from pyiceberg.expressions import And, GreaterThanOrEqual, In, LessThanOrEqual
+from pyiceberg.expressions import (
+    And,
+    BooleanExpression,
+    GreaterThanOrEqual,
+    In,
+    LessThanOrEqual,
+    Or,
+)
 
 from app.domain.repositories.aoi_geometry_repository import Bounds
 from app.domain.repositories.fire_alert_points_repository import (
@@ -26,21 +34,17 @@ class IcebergFireAlertPointsRepository(FireAlertPointsRepository):
 
     def read_alert_points(
         self,
-        bounds: Bounds,
+        boxes: Sequence[Bounds],
         start_date: date,
         end_date: date,
         confidences: Sequence[str],
     ) -> gpd.GeoDataFrame:
-        west, south, east, north = bounds
-        # The table is sorted by S2 cell, so file statistics on longitude and
-        # latitude skip most files outside the bounds.
+        # One box per area, so far-apart areas don't load the points between
+        # them.
         row_filter = And(
             GreaterThanOrEqual("acq_date", start_date.isoformat()),
             LessThanOrEqual("acq_date", end_date.isoformat()),
-            GreaterThanOrEqual("longitude", west),
-            LessThanOrEqual("longitude", east),
-            GreaterThanOrEqual("latitude", south),
-            LessThanOrEqual("latitude", north),
+            reduce(Or, [box_filter(box) for box in boxes]),
             In("confidence", {CONFIDENCE_CODES[name] for name in confidences}),
         )
         alerts = (
@@ -66,3 +70,14 @@ class IcebergFireAlertPointsRepository(FireAlertPointsRepository):
             ),
             crs=4326,
         )
+
+
+def box_filter(box: Bounds) -> BooleanExpression:
+    """Select the points inside a longitude/latitude box."""
+    west, south, east, north = box
+    return And(
+        GreaterThanOrEqual("longitude", west),
+        LessThanOrEqual("longitude", east),
+        GreaterThanOrEqual("latitude", south),
+        LessThanOrEqual("latitude", north),
+    )

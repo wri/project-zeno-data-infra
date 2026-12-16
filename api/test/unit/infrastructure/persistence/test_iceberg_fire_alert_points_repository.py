@@ -63,10 +63,31 @@ def test_reads_only_points_in_bounds_dates_and_confidences(catalog):
     repository = IcebergFireAlertPointsRepository(lambda: catalog, TABLE)
 
     alerts = repository.read_alert_points(
-        (0, 0, 1, 1), date(2026, 8, 1), date(2026, 8, 20), ["high", "nominal"]
+        [(0, 0, 1, 1)], date(2026, 8, 1), date(2026, 8, 20), ["high", "nominal"]
     ).sort_values("alert_confidence")
 
     assert alerts.crs == "EPSG:4326"
     assert list(zip(alerts.geometry.x, alerts.geometry.y)) == [(0.5, 0.5)] * 2
     assert list(alerts.alert_date) == [date(2026, 8, 10)] * 2
     assert list(alerts.alert_confidence) == ["high", "nominal"]
+
+
+def test_reads_only_points_in_one_of_the_boxes(catalog):
+    append_alerts(
+        catalog,
+        [
+            (0.5, 0.5, date(2026, 8, 10), "h"),  # in the first box
+            (10.5, 10.5, date(2026, 8, 10), "h"),  # in the second box
+            (5.5, 5.5, date(2026, 8, 10), "h"),  # between them
+        ],
+    )
+    repository = IcebergFireAlertPointsRepository(lambda: catalog, TABLE)
+
+    alerts = repository.read_alert_points(
+        [(0, 0, 1, 1), (10, 10, 11, 11)],
+        date(2026, 8, 1),
+        date(2026, 8, 20),
+        ["high"],
+    )
+
+    assert sorted(alerts.geometry.x) == [0.5, 10.5]

@@ -74,16 +74,19 @@ class InMemoryAlertPoints(FireAlertPointsRepository):
 
     def read_alert_points(
         self,
-        bounds: Bounds,
+        boxes: Sequence[Bounds],
         start_date: date,
         end_date: date,
         confidences: Sequence[str],
     ) -> gpd.GeoDataFrame:
-        west, south, east, north = bounds
         alerts = self.alerts
+        in_any_box = pd.Series(False, index=alerts.index)
+        for west, south, east, north in boxes:
+            in_any_box |= alerts.geometry.x.between(
+                west, east
+            ) & alerts.geometry.y.between(south, north)
         return alerts[
-            alerts.geometry.x.between(west, east)
-            & alerts.geometry.y.between(south, north)
+            in_any_box
             & alerts.alert_date.between(start_date, end_date)
             & alerts.alert_confidence.isin(confidences)
         ].reset_index(drop=True)
@@ -409,6 +412,20 @@ class TestViirsFireAlertsAnalyzerCustomAreas:
 
         assert analysis.result["aoi_id"] == ["area-1", "area-2"]
         assert analysis.result["alert_count"] == [1, 1]
+
+    @pytest.mark.asyncio
+    async def test_repeated_saved_area_id_counts_each_alert_once(self, tmp_path):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[(1.5, 0.5, date(2026, 8, 10), "high")],
+            geometries={"area-1": TRIANGLE},
+        )
+        analysis = make_custom_analysis(saved_areas("area-1", "area-1"))
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result["aoi_id"] == ["area-1"]
+        assert analysis.result["alert_count"] == [1]
 
     @pytest.mark.asyncio
     async def test_drawn_area_counts_use_the_feature_ids(self, tmp_path):
