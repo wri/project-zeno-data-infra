@@ -1,38 +1,15 @@
 from datetime import date
 
-import httpx
 import pandas as pd
 import pytest
-from prefect.logging import disable_run_logger
-from prefect.states import Failed
 from prefect.testing.utilities import prefect_test_harness
 
-from pipelines.sparkpost import RejectedRecipientError
-from pipelines.subscription_emails.prefect_flows import subscription_emails_flow
-from pipelines.subscription_emails.prefect_flows.subscription_emails_flow import (
-    retry_if_transient,
-    send_email_task,
-)
-from pipelines.zeno_api import Subscription
-
-WEEK_END = date(2026, 10, 20)
-DATA = {"total_area": "12 ha", "dashboards": []}
-
-
-def _status_error(status):
-    request = httpx.Request("POST", "https://api.sparkpost.com/api/v1/transmissions")
-    return httpx.HTTPStatusError(
-        "error", request=request, response=httpx.Response(status, request=request)
-    )
-
-
-def test_retry_if_transient_retries_server_errors():
-    # Prefect passes the task's exception as the data of a Failed state.
-    assert retry_if_transient(None, None, Failed(data=_status_error(503)))
-
-
-def test_retry_if_transient_does_not_retry_request_errors():
-    assert not retry_if_transient(None, None, Failed(data=_status_error(401)))
+from pipelines.integrated_alerts import emails
+from pipelines.integrated_alerts.prefect_flows import integrated_alerts_emails_flow
+from pipelines.subscription_emails import aoi_names, sending
+from pipelines.subscription_emails import subscriptions as subscriptions_module
+from pipelines.subscription_emails.sent_markers import SentMarkers
+from pipelines.zeno_api import Subscription, ZenoApiClient
 
 
 class FakeSparkPost:
@@ -62,80 +39,23 @@ class FakeSparkPost:
 @pytest.fixture
 def sparkpost(monkeypatch):
     fake = FakeSparkPost()
-    monkeypatch.setattr(subscription_emails_flow, "SparkPostClient", fake)
-    monkeypatch.setattr(subscription_emails_flow, "get_secret", lambda _: "key")
+    monkeypatch.setattr(sending, "SparkPostClient", fake)
+    monkeypatch.setattr(sending, "get_secret", lambda _: "key")
     return fake
 
 
 @pytest.fixture
-def markers(monkeypatch):
-    """The sent markers' results, by marker uri, in place of S3."""
-    markers = {}
-    stages = subscription_emails_flow.stages
-
-    def list_sent_markers(week_end):
-        return {uri for uri in markers if f"/{week_end.isoformat()}/" in uri}
-
-    def mark_sent(week_end, email, aoi_types, results):
-        for aoi_type in aoi_types:
-            markers[stages.sent_marker_uri(week_end, email, aoi_type)] = results
-
-    monkeypatch.setattr(stages, "list_sent_markers", list_sent_markers)
-    monkeypatch.setattr(stages, "mark_sent", mark_sent)
+def markers(tmp_path, monkeypatch):
+    """The sent markers, under tmp_path instead of S3."""
+    markers = SentMarkers(f"{tmp_path}/sent", by_aoi_type=True)
+    monkeypatch.setattr(emails, "SENT_MARKERS", markers)
     return markers
 
 
-def _marker(week_end, email, aoi_type):
-    return subscription_emails_flow.stages.sent_marker_uri(week_end, email, aoi_type)
-
-
-def _send(email="a@x.org", test_recipient=None):
-    # .fn runs the task's function directly, without the Prefect engine.
-    with disable_run_logger():
-        return send_email_task.fn(
-            WEEK_END, email, ["admin", "custom"], DATA, test_recipient
-        )
-
-
-def test_send_email_task_sends_and_records_each_aoi_type_in_the_email(
-    sparkpost, markers
-):
-    assert _send() == "sent"
-
-    assert sparkpost.sent_to == ["a@x.org"]
-    results = {"id": "123", "total_accepted_recipients": 1}
-    assert markers == {
-        _marker(WEEK_END, "a@x.org", "admin"): results,
-        _marker(WEEK_END, "a@x.org", "custom"): results,
-    }
-
-
-def test_send_email_task_records_a_rejected_recipient(sparkpost, markers):
-    sparkpost.error = RejectedRecipientError("At least one valid recipient")
-
-    assert _send(email="not-an-email") == "rejected"
-
-    rejected = {"rejected": "At least one valid recipient"}
-    assert markers == {
-        _marker(WEEK_END, "not-an-email", "admin"): rejected,
-        _marker(WEEK_END, "not-an-email", "custom"): rejected,
-    }
-
-
-def test_send_email_task_sends_to_test_recipient_without_recording(sparkpost, markers):
-    assert _send(test_recipient="tester@x.org") == "sent"
-
-    assert sparkpost.sent_to == ["tester@x.org"]
-    assert markers == {}
-
-
-def test_send_email_task_raises_other_send_errors_without_recording(sparkpost, markers):
-    sparkpost.error = _status_error(503)
-
-    with pytest.raises(httpx.HTTPStatusError):
-        _send()
-
-    assert markers == {}
+def _mark_sent(markers, email, aoi_type):
+    markers.mark_sent(
+        emails.week_run_id(LATEST_WEEK_END), email, [aoi_type], {"id": "earlier"}
+    )
 
 
 @pytest.fixture(scope="module")
@@ -180,30 +100,30 @@ def s3(monkeypatch):
     """Run the flow for two subscribers, a@x.org with an admin and a custom
     dashboard and b@x.org with an admin one, against in-memory S3 state."""
     fake = FakeS3()
-    stages = subscription_emails_flow.stages
     subscriptions = [
         _subscription("a@x.org", "admin", "BRA.16"),
         _subscription("a@x.org", "custom", "8f0c-saved"),
         _subscription("b@x.org", "admin", "PER.17"),
     ]
     monkeypatch.setattr(
-        subscription_emails_flow.ZenoApiClient,
+        ZenoApiClient,
         "list_subscriptions",
         lambda self: subscriptions,
     )
+    monkeypatch.setattr(subscriptions_module, "get_secret", lambda _: "key")
     monkeypatch.setattr(
-        stages, "read_latest_integrated_alerts_version", lambda: "v20261108"
+        emails, "read_latest_integrated_alerts_version", lambda: "v20261108"
     )
     monkeypatch.setattr(
-        stages, "read_last_sent_week_end", lambda: fake.last_sent_week_end
+        emails, "read_last_sent_week_end", lambda: fake.last_sent_week_end
     )
     monkeypatch.setattr(
-        stages,
+        emails,
         "s3_uri_exists",
         lambda uri: fake.missing_type is None or fake.missing_type not in uri,
     )
     monkeypatch.setattr(
-        stages,
+        emails,
         "read_alert_areas",
         lambda uris, aoi_ids, start, end: pd.DataFrame(
             {
@@ -215,19 +135,21 @@ def s3(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        stages,
+        aoi_names,
         "read_names",
         lambda by_type: {"admin": {"BRA.16": "Paraná", "PER.17": "Loreto"}},
     )
-    monkeypatch.setattr(stages, "write_last_sent_week_end", fake.weeks_recorded.append)
-    monkeypatch.setattr(stages, "delete_old_sent_markers", lambda today: 0)
-    monkeypatch.setattr(stages, "read_skipped_weeks", lambda: fake.skipped_weeks)
-    monkeypatch.setattr(stages, "write_skipped_weeks", fake.write_skipped_weeks)
+    monkeypatch.setattr(emails, "write_last_sent_week_end", fake.weeks_recorded.append)
+    monkeypatch.setattr(emails, "delete_old_sent_markers", lambda today: 0)
+    monkeypatch.setattr(emails, "read_skipped_weeks", lambda: fake.skipped_weeks)
+    monkeypatch.setattr(emails, "write_skipped_weeks", fake.write_skipped_weeks)
     return fake
 
 
 def _run_flow(**parameters):
-    flow = subscription_emails_flow.subscription_emails_flow.with_options(retries=0)
+    flow = integrated_alerts_emails_flow.integrated_alerts_emails_flow.with_options(
+        retries=0
+    )
     return flow(send_emails=True, **parameters)
 
 
@@ -250,8 +172,8 @@ def test_a_skipped_week_sends_only_the_dashboards_not_yet_sent(
     # missing, so no next week is ready.
     s3.last_sent_week_end = LATEST_WEEK_END
     s3.skipped_weeks = [LATEST_WEEK_END]
-    markers[_marker(LATEST_WEEK_END, "a@x.org", "admin")] = {"id": "earlier"}
-    markers[_marker(LATEST_WEEK_END, "b@x.org", "admin")] = {"id": "earlier"}
+    _mark_sent(markers, "a@x.org", "admin")
+    _mark_sent(markers, "b@x.org", "admin")
 
     _run_flow()
 
@@ -266,8 +188,8 @@ def test_a_skipped_week_stays_recorded_while_results_are_still_missing(
     s3.last_sent_week_end = LATEST_WEEK_END
     s3.skipped_weeks = [LATEST_WEEK_END]
     s3.missing_type = "custom"
-    markers[_marker(LATEST_WEEK_END, "a@x.org", "admin")] = {"id": "earlier"}
-    markers[_marker(LATEST_WEEK_END, "b@x.org", "admin")] = {"id": "earlier"}
+    _mark_sent(markers, "a@x.org", "admin")
+    _mark_sent(markers, "b@x.org", "admin")
 
     _run_flow()
 

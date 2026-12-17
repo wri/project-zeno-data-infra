@@ -71,13 +71,23 @@ def serve_feed(
     return api
 
 
-def run_flow(overwrite_admin_counts=False):
+@pytest.fixture(autouse=True)
+def viirs_emails(monkeypatch) -> list[dict]:
+    """Record the emails subflow's calls instead of running it."""
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        viirs_fire_alerts_flow,
+        "viirs_emails_flow",
+        lambda **kwargs: calls.append(kwargs),
+    )
+    return calls
+
+
+def run_flow(overwrite_admin_counts=False, send_emails=False):
     with disable_run_logger():
         return viirs_fire_alerts_flow.viirs_fire_alerts_flow.fn(
-            source="VIIRS_NOAA20_NRT",
-            catalog_name="test",
-            table_name=TABLE,
             overwrite_admin_counts=overwrite_admin_counts,
+            send_emails=send_emails,
         )
 
 
@@ -104,13 +114,25 @@ def test_admin_counts_are_recomputed_only_after_new_alerts_or_when_asked(
 
     assert admin_counts == [
         {
-            "catalog_name": "test",
+            "catalog_name": "aois",
             "table_name": TABLE,
             "cell_level": 13,
             "overwrite": overwrite,
         }
         for overwrite in (True, False, True)
     ]
+
+
+def test_emails_are_sent_at_the_end_only_with_send_emails(
+    catalog, monkeypatch, viirs_emails
+):
+    serve_feed(monkeypatch, FEED)
+
+    run_flow()
+    assert viirs_emails == []
+    run_flow(send_emails=True)
+
+    assert viirs_emails == [{"send_emails": True}]
 
 
 def test_failed_append_skips_the_admin_counts(catalog, monkeypatch, admin_counts):
