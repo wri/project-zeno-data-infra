@@ -1,4 +1,4 @@
-"""Routes for VIIRS fire alert counts in admin areas (PZB-1633).
+"""Routes for VIIRS fire alert counts (PZB-1633, PZB-1634).
 
 These cover the ticket's API tests: the latest endpoint, the 422s, windows
 reaching past the data, the default confidence and the round trip. S3 is
@@ -15,25 +15,27 @@ Names the router module needs (rename freely, here and there):
   replace it there
 """
 
+import uuid
 from datetime import date
 from test.integration import delete_resource_files
 from test.unit.domain.analyzers.test_viirs_fire_alerts_analyzer import (
+    make_analyzer,
     write_counts_table,
 )
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.domain.analyzers.viirs_fire_alerts_analyzer import ViirsFireAlertsAnalyzer
+from app.domain.models.analysis import Analysis
 from app.domain.models.environment import Environment
-from app.infrastructure.external_services.duck_db_query_service import (
-    DuckDbPrecalcQueryService,
-)
 from app.infrastructure.persistence.file_system_analysis_repository import (
     FileSystemAnalysisRepository,
 )
 from app.main import app
-from app.models.land_change.viirs_fire_alerts import ANALYTICS_NAME, ONLY_ADMIN_AREAS
+from app.models.land_change.viirs_fire_alerts import (
+    ANALYTICS_NAME,
+    UNSUPPORTED_AREA_TYPE,
+)
 from app.routers.land_change.viirs_fire_alerts import viirs_fire_alerts
 from app.routers.land_change.viirs_fire_alerts.viirs_fire_alerts import (
     get_alert_date_range,
@@ -68,10 +70,7 @@ def api(tmp_path):
     def analysis_service():
         return AnalysisService(
             analysis_repository=repository,
-            analyzer=ViirsFireAlertsAnalyzer(
-                counts_table=DuckDbPrecalcQueryService(table_uri=str(table)),
-                input_uris={"admin_results_table_uri": str(table)},
-            ),
+            analyzer=make_analyzer(table),
             event=ANALYTICS_NAME,
         )
 
@@ -187,8 +186,9 @@ def test_latest_returns_503_and_retries_when_the_data_has_no_dates(monkeypatch):
     assert len(queried) == 2
 
 
-# 4. AC: "Given a non-admin area ... 422 ... only admin areas are supported".
-def test_analytics_request_for_a_non_admin_area_gets_422(api):
+# 4. Area types other than admin and custom areas get a 422 naming the
+# supported ones.
+def test_analytics_request_for_an_unsupported_area_type_gets_422(api):
     stop_before_analysis()
 
     response = post_analytics(
@@ -196,7 +196,7 @@ def test_analytics_request_for_a_non_admin_area_gets_422(api):
     )
 
     assert response.status_code == 422
-    assert ONLY_ADMIN_AREAS in response.text
+    assert UNSUPPORTED_AREA_TYPE in response.text
 
 
 # 5. A start date before the data isn't an error: rolling windows built from
@@ -275,3 +275,40 @@ def test_analytics_result_states_the_latest_date_when_the_window_runs_past_it(ap
     result = client.get(created.json()["data"]["link"].replace("http://testserver", ""))
 
     assert result.json()["data"]["metadata"]["latest_alert_date"] == "2026-08-10"
+
+
+# 10. A saved custom area the API doesn't have yet gets a 404, so Zeno sends
+# its geometry instead.
+def test_analytics_request_for_an_unsaved_custom_area_gets_404(api, monkeypatch):
+    class NoSavedIds:
+        async def list_saved_ids(self, aoi_ids):
+            return set()
+
+    monkeypatch.setattr(viirs_fire_alerts, "get_custom_aoi_repository", NoSavedIds)
+    stop_before_analysis()
+
+    response = post_analytics(
+        api, request(aoi={"type": "custom_aoi", "ids": ["not-yet-saved"]})
+    )
+
+    assert response.status_code == 404
+
+
+# 11. Polling right after the POST can find the analysis stored but not yet
+# started: DynamoDB then holds no status. That is "still initializing", not
+# an error.
+def test_result_request_while_the_analysis_initializes_says_to_retry(api):
+    class InitializingAnalysis:
+        async def load_analysis(self, resource_id):
+            return Analysis(metadata=request(), result=None, status=None)
+
+    app.dependency_overrides[viirs_fire_alerts.get_analysis_repository] = (
+        InitializingAnalysis
+    )
+    resource_id = uuid.uuid5(uuid.NAMESPACE_DNS, "viirs-initializing")
+
+    response = client.get(f"{URL}/analytics/{resource_id}")
+
+    assert response.status_code == 200
+    assert response.headers["Retry-After"] == "1"
+    assert response.json()["data"]["status"] is None
