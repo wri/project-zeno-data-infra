@@ -6,9 +6,11 @@ import rioxarray  # noqa: F401 — needed for .rio accessor
 import xarray as xr
 from rasterio.features import geometry_mask
 from rasterio.transform import Affine
+from rioxarray.exceptions import NoDataInBounds
 from shapely import Geometry
 from shapely.geometry import box, mapping
 
+from app.analysis.common.analysis import FeatureTooSmallError
 from app.domain.models.dataset import Dataset
 from app.domain.models.environment import Environment
 
@@ -199,7 +201,16 @@ class ZarrDatasetRepository:
 
         if len(x_coords) < 1000 or len(y_coords) < 1000:
             # Small region — fall back to rio.clip that computes eagerly
-            clipped = sliced.rio.clip([geojson])
+            try:
+                clipped = sliced.rio.clip([geojson])
+            except NoDataInBounds:
+                # The bbox overlaps the grid but the polygon covers no pixel
+                # centres. That is a permanent property of the AOI, so report
+                # it as such (as clip_zarr_to_geojson does) instead of letting
+                # it surface as an unexpected processing failure.
+                raise FeatureTooSmallError(
+                    "AOI is too small. Please select a larger AOI"
+                )
             return clipped
 
         res_x = float(abs(x_coords[1] - x_coords[0]))
