@@ -49,17 +49,14 @@ class TreeCoverLossAnalyticsIn(AnalyticsIn):
         title="Start Date",
         description="Must be year in YYYY date format. Minimum year is 2001.",
         pattern=DATE_REGEX,
-        examples=["2020", "2025"],
+        examples=["2020", "2024"],
     )
     end_year: str = Field(
         ...,
         title="End Date",
-        description=(
-            "Must be year in YYYY date format. Minimum year is 2001; the latest "
-            "is 2025."
-        ),
+        description="Must be year in YYYY date format. Minimum year is 2001.",
         pattern=DATE_REGEX,
-        examples=["2023", "2025"],
+        examples=["2023", "2024"],
     )
     canopy_cover: Optional[AllowedCanopyCover] = Field(
         default=None,
@@ -93,14 +90,14 @@ class TreeCoverLossAnalyticsIn(AnalyticsIn):
         ),
     )
     intersections: AllowedIntersections = Field(
-        default_factory=list,
+        ...,
         min_length=0,
         max_length=1,
         description=(
-            "Leave empty for total tree cover loss by year. driver: loss by "
-            "dominant driver, totalled across all years, only for questions "
-            "about drivers or causes. fire: loss from fires and other loss by "
-            "year, only for questions about fires."
+            "List of intersection types. Drivers intersections refers to dominant "
+            "driver across all years of loss, and will return results aggregated "
+            "across all years. Fire intersection returns fire-driven tree cover "
+            "loss area AND non-fire loss, by year"
         ),
     )
 
