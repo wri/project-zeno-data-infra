@@ -24,9 +24,9 @@ from app.domain.repositories.alert_points_repository import (
     AlertPointsRepository,
 )
 from app.domain.repositories.aoi_geometry_repository import AoiGeometryRepository
+from app.models.common.alert_points_export import POINTS_EXPORT_MAX_POINTS
 from app.models.land_change.integrated_alerts import (
     POINTS_EXPORT_ANALYTICS_NAME,
-    POINTS_EXPORT_MAX_POINTS,
     IntegratedAlertsPointsExportIn,
 )
 

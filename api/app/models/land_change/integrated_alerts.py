@@ -26,8 +26,6 @@ AlertConfidence = Literal["low", "high", "highest"]
 ANALYTICS_NAME = "integrated_alerts"
 POINTS_ANALYTICS_NAME = "integrated_alerts_points"
 POINTS_EXPORT_ANALYTICS_NAME = "integrated_alerts_points_export"
-# Keeps shapefiles far below the 2 GB DBF limit and an export's memory bounded.
-POINTS_EXPORT_MAX_POINTS = 1_000_000
 POINTS_DEFAULT_LIMIT = 1000
 POINTS_MAX_LIMIT = 10_000
 # Raising this also needs one next_cursor per AOI in the result metadata.

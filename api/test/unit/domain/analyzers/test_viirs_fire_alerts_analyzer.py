@@ -91,6 +91,10 @@ class InMemoryAlertPoints(FireAlertPointsRepository):
             & alerts.alert_confidence.isin(confidences)
         ].reset_index(drop=True)
 
+    def read_alert_point_details(self, box, start_date, end_date, confidences):
+        # Only the points export reads these; its tests have their own fake.
+        raise NotImplementedError
+
 
 class InMemoryGeometries(AoiGeometryRepository):
     """Saved custom area geometries by id."""

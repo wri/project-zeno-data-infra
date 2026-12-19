@@ -16,12 +16,16 @@ from app.dependencies import (
     get_environment,
 )
 from app.domain.analyzers.viirs_fire_alerts_analyzer import ViirsFireAlertsAnalyzer
+from app.domain.analyzers.viirs_fire_alerts_points_export_analyzer import (
+    ViirsFireAlertsPointsExportAnalyzer,
+)
 from app.domain.models.environment import Environment
 from app.domain.repositories.analysis_repository import AnalysisRepository
 from app.domain.repositories.aoi_geometry_repository import AoiGeometryRepository
 from app.domain.repositories.fire_alert_points_repository import (
     FireAlertPointsRepository,
 )
+from app.infrastructure.export.alert_points_files import ALERT_POINTS_FILE_TYPES
 from app.infrastructure.external_services.duck_db_query_service import (
     DuckDbPrecalcQueryService,
 )
@@ -31,15 +35,27 @@ from app.infrastructure.persistence.aws_dynamodb_s3_analysis_repository import (
 from app.infrastructure.persistence.iceberg_fire_alert_points_repository import (
     IcebergFireAlertPointsRepository,
 )
-from app.models.common.analysis import AnalyticsOut
+from app.infrastructure.persistence.s3_export_file_store import (
+    S3ExportFileStore,
+)
+from app.models.common.alert_points_export import POINTS_EXPORT_MAX_POINTS
+from app.models.common.analysis import AnalysisStatus, AnalyticsOut
 from app.models.common.base import DataMartResourceLinkResponse
 from app.models.land_change.viirs_fire_alerts import (
     ANALYTICS_NAME,
+    POINTS_EXPORT_ANALYTICS_NAME,
     ViirsFireAlertsAnalytics,
     ViirsFireAlertsAnalyticsIn,
     ViirsFireAlertsAnalyticsResponse,
     ViirsFireAlertsLatest,
     ViirsFireAlertsLatestResponse,
+    ViirsFireAlertsPointsExport,
+    ViirsFireAlertsPointsExportIn,
+    ViirsFireAlertsPointsExportResponse,
+)
+from app.routers.alert_points_exports import (
+    download_result,
+    get_export_file_store,
 )
 from app.routers.common_analytics import (
     create_analysis,
@@ -54,6 +70,10 @@ from app.use_cases.viirs_fire_alerts.alert_date_range import (
 )
 
 router = APIRouter(prefix=f"/{ANALYTICS_NAME}")
+
+# The points table the VIIRS pipeline appends to daily, in the same catalog as
+# custom AOIs.
+ALERT_POINTS_TABLE = "alerts.viirs_fire_alerts"
 
 # The daily pipeline writes each version under this prefix, then moves the
 # `latest` marker to it (pipelines/viirs_fire_alerts/prefect_flows/
@@ -116,9 +136,7 @@ def get_analysis_repository(request: Request) -> AnalysisRepository:
 def get_alert_points_repository() -> FireAlertPointsRepository:
     """The alert points the VIIRS pipeline appends daily; custom areas are
     counted from them. The table is in the same catalog as custom AOIs."""
-    return IcebergFireAlertPointsRepository(
-        get_custom_aoi_catalog, "alerts.viirs_fire_alerts"
-    )
+    return IcebergFireAlertPointsRepository(get_custom_aoi_catalog, ALERT_POINTS_TABLE)
 
 
 def create_analysis_service(
@@ -232,3 +250,119 @@ async def get_latest(
             version=version,
         )
     )
+
+
+def get_points_export_analysis_repository(request: Request) -> AnalysisRepository:
+    return AwsDynamoDbS3AnalysisRepository(
+        POINTS_EXPORT_ANALYTICS_NAME,
+        request.app.state.dynamodb_table,
+        request.app.state.s3_client,
+    )
+
+
+def create_points_export_analysis_service(
+    analysis_repository: AnalysisRepository = Depends(
+        get_points_export_analysis_repository
+    ),
+    alert_points: FireAlertPointsRepository = Depends(get_alert_points_repository),
+    file_store: S3ExportFileStore = Depends(get_export_file_store),
+    aoi_geometry_repository: AoiGeometryRepository = Depends(
+        get_aoi_geometry_repository
+    ),
+    version: str = Depends(get_latest_viirs_fire_alerts_version),
+    date_range: AlertDateRange = Depends(get_alert_date_range),
+) -> AnalysisService:
+    return AnalysisService(
+        analysis_repository=analysis_repository,
+        analyzer=ViirsFireAlertsPointsExportAnalyzer(
+            points_repository=alert_points,
+            file_store=file_store,
+            geometry_repository=aoi_geometry_repository,
+            file_types=ALERT_POINTS_FILE_TYPES,
+            version=version,
+            date_range=date_range,
+            # The counts version sets the days served, so it keys the result.
+            input_uris={
+                **build_input_uris(version),
+                "alert_points_table": ALERT_POINTS_TABLE,
+            },
+            otf_timeout_seconds=float(os.environ.get("OTF_TIMEOUT_SECONDS", "600")),
+        ),
+        event=POINTS_EXPORT_ANALYTICS_NAME,
+    )
+
+
+@router.post(
+    "/points/exports",
+    response_class=ORJSONResponse,
+    response_model=DataMartResourceLinkResponse,
+    status_code=202,
+    summary="Create VIIRS Fire Alerts Points Export Task",
+    description=(
+        "Write the VIIRS fire detections in one admin, saved custom, protected, "
+        "key biodiversity or indigenous area to a CSV or zipped shapefile, one "
+        "row per detection with its point (lat, lon), date, UTC time, "
+        "confidence, fire radiative power and brightness temperatures, newest "
+        "first. Only the days the daily counts cover are served (the last 365, "
+        "through the latest complete day), and at most "
+        f"{POINTS_EXPORT_MAX_POINTS:,} detections "
+        "are written; the result metadata gives the stored and served date "
+        "ranges and whether the file was cut at that cap. Once saved, the "
+        "result's `download_url` fetches the file for an hour; poll again for "
+        "a fresh one."
+    ),
+)
+async def create_points_export(
+    *,
+    data: ViirsFireAlertsPointsExportIn,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    service: AnalysisService = Depends(create_points_export_analysis_service),
+    version: str = Depends(get_latest_viirs_fire_alerts_version),
+):
+    await reject_unsaved_custom_aois(data.aoi, get_custom_aoi_repository)
+    data._version = version
+    return await create_analysis(
+        data=data,
+        service=service,
+        request=request,
+        background_tasks=background_tasks,
+        resource_link_callback=_points_export_resource_link_response,
+    )
+
+
+def _points_export_resource_link_response(request, service) -> str:
+    return str(
+        request.url_for(
+            "get_viirs_fire_alerts_points_export_result",
+            resource_id=service.resource_thumbprint(),
+        )
+    )
+
+
+@router.get(
+    "/points/exports/{resource_id}",
+    response_class=ORJSONResponse,
+    response_model=ViirsFireAlertsPointsExportResponse,
+    status_code=200,
+)
+async def get_viirs_fire_alerts_points_export_result(
+    resource_id: UUID5,
+    response: FastAPIResponse,
+    analysis_repository: AnalysisRepository = Depends(
+        get_points_export_analysis_repository
+    ),
+    file_store: S3ExportFileStore = Depends(get_export_file_store),
+):
+    analytics_out: AnalyticsOut = await get_analysis(
+        resource_id=resource_id,
+        analysis_repository=analysis_repository,
+        response=response,
+    )
+    points_export = ViirsFireAlertsPointsExport(**analytics_out.model_dump())
+    if (
+        points_export.status == AnalysisStatus.saved
+        and points_export.result is not None
+    ):
+        points_export.result = await download_result(points_export.result, file_store)
+    return ViirsFireAlertsPointsExportResponse(data=points_export, status="success")
