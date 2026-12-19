@@ -1,4 +1,5 @@
 import re
+from typing import get_args
 
 import pytest
 from fastapi import Depends, FastAPI  # noqa: E402
@@ -18,6 +19,7 @@ from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
 from app.infrastructure.persistence.iceberg_custom_aoi_repository import (
     IcebergCustomAoiRepository,
 )
+from app.models.aois import AoiType
 
 # FastAPI dependencies can't be used directly as default values in path
 # functions without Depends() — use a thin wrapper instead.
@@ -71,16 +73,17 @@ class TestGetEnvironmentDependency:
                     )
 
 
+def aoi_types():
+    types = set()
+    for literal in get_args(AoiType):
+        types.update(get_args(literal))
+    return types
+
+
 def test_each_aoi_type_has_a_geometry_source():
     repository = get_aoi_geometry_repository()
 
-    assert set(repository.repositories) == {
-        "admin",
-        "key_biodiversity_area",
-        "protected_area",
-        "indigenous_land",
-        "custom_aoi",
-    }
+    assert set(repository.repositories) == aoi_types() - {"global"}
     assert isinstance(
         repository.repositories.pop("custom_aoi"), IcebergCustomAoiRepository
     )

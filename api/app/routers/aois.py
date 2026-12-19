@@ -104,13 +104,19 @@ async def get_aoi(
         )
     try:
         geometries, areas_ha = await geometry_repository.load(aoi)
+        names = await geometry_repository.names(aoi)
     except AoiNotFoundError:
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     return AoiFeatureResponse(
         data=AoiFeature(
             id=aoi_id,
             geometry=mapping(geometries[0]),
-            properties={"aoi_type": aoi_type, "area_ha": areas_ha[0]},
+            properties={
+                "aoi_type": aoi_type,
+                "area_ha": areas_ha[0],
+                "name": names[0],
+                "bbox": list(geometries[0].bounds),
+            },
         )
     )
 

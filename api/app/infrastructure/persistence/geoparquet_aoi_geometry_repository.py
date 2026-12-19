@@ -1,6 +1,6 @@
 import asyncio
 from functools import lru_cache
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import pyarrow as pa
 import pyarrow.compute as compute
@@ -16,23 +16,40 @@ from app.domain.repositories.aoi_geometry_repository import (
 
 class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
     """Reads AOI geometries from a GeoParquet with `aoi_id`, `area_ha`,
-    `geometry` and `bbox` columns. When the file comes with an index of the
-    row group holding each id, only those row groups are read."""
+    `geometry` and `bbox` columns, and names in `name_columns`. When the file
+    comes with an index of the row group holding each id, only those row
+    groups are read."""
 
     def __init__(
         self,
         uri: str,
         row_groups_uri: Optional[str] = None,
         timeout_seconds: float = 60,
+        name_columns: Tuple[str, ...] = (),
     ):
         self.uri = uri
         self.row_groups_uri = row_groups_uri
         self.timeout_seconds = timeout_seconds
+        self.name_columns = name_columns
 
     async def load(self, aoi):
         return await asyncio.wait_for(
             asyncio.to_thread(self._read, aoi.ids), timeout=self.timeout_seconds
         )
+
+    async def names(self, aoi):
+        if not self.name_columns:
+            return await super().names(aoi)
+        return await asyncio.wait_for(
+            asyncio.to_thread(self.read_names, aoi.ids), timeout=self.timeout_seconds
+        )
+
+    def read_names(self, aoi_ids):
+        table = self.read_rows(aoi_ids, ["aoi_id", *self.name_columns])
+        by_id = {}
+        for row in table.to_pylist():
+            by_id[row["aoi_id"]] = deepest_name(row, self.name_columns)
+        return [by_id.get(aoi_id) for aoi_id in aoi_ids]
 
     async def bounds(self, aoi):
         return await asyncio.wait_for(
@@ -100,3 +117,10 @@ def open_parquet(uri: str) -> parquet.ParquetFile:
 def box_edges(box):
     """A GeoParquet `bbox` covering value as (xmin, ymin, xmax, ymax)."""
     return (box["xmin"], box["ymin"], box["xmax"], box["ymax"])
+
+
+def deepest_name(row, name_columns: Tuple[str, ...]) -> Optional[str]:
+    """The last of the name columns with a name. Admin areas carry their
+    parents' names too, so the deepest level named is the area's own."""
+    named = [row[column] for column in name_columns if row[column]]
+    return named[-1] if named else None

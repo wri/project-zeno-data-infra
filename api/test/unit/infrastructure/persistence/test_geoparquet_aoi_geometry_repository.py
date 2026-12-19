@@ -7,7 +7,10 @@ from shapely.geometry import box
 from app.infrastructure.persistence.geoparquet_aoi_geometry_repository import (
     GeoParquetAoiGeometryRepository,
 )
-from app.models.common.areas_of_interest import ProtectedAreaOfInterest
+from app.models.common.areas_of_interest import (
+    AdminAreaOfInterest,
+    ProtectedAreaOfInterest,
+)
 
 
 @pytest.fixture
@@ -92,3 +95,25 @@ async def test_indexed_bounds(indexed_geoparquet):
     bounds = await repository.bounds(ProtectedAreaOfInterest(ids=["2"]))
 
     assert bounds == [(0, 0, 2, 2)]
+
+
+@pytest.mark.asyncio
+async def test_names_are_the_deepest_level_named(tmp_path):
+    uri = str(tmp_path / "gadm.parquet")
+    gpd.GeoDataFrame(
+        {
+            "aoi_id": ["BRA", "BRA.14"],
+            "area_ha": [1.0, 2.0],
+            "country": ["Brazil", "Brazil"],
+            "name_1": [None, "Pará"],
+        },
+        geometry=[box(0, 0, 1, 1)] * 2,
+        crs="EPSG:4326",
+    ).to_parquet(uri, write_covering_bbox=True)
+    repository = GeoParquetAoiGeometryRepository(
+        uri, name_columns=("country", "name_1")
+    )
+
+    names = await repository.names(AdminAreaOfInterest(ids=["BRA.14", "BRA"]))
+
+    assert names == ["Pará", "Brazil"]

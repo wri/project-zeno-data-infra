@@ -15,6 +15,9 @@ class AoiTypeRoutingGeometryRepository(AoiGeometryRepository):
     async def bounds(self, aoi):
         return await self.repository_for(aoi).bounds(aoi)
 
+    async def names(self, aoi):
+        return await self.repository_for(aoi).names(aoi)
+
     def repository_for(self, aoi) -> AoiGeometryRepository:
         if aoi.type not in self.repositories:
             raise ValueError(f"No geometry source for AOI type {aoi.type}.")

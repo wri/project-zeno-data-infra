@@ -134,6 +134,15 @@ async def test_load_returns_geometries_and_stored_areas_in_requested_order(
 
 
 @pytest.mark.asyncio
+async def test_names_are_returned_in_requested_order(repository):
+    await repository.upsert([aoi("a"), aoi("b", origin=(100, 40))])
+
+    names = await repository.names(SavedCustomAreaOfInterest(ids=["b", "a"]))
+
+    assert names == ["Area b", "Area a"]
+
+
+@pytest.mark.asyncio
 async def test_load_rejects_unsaved_ids(repository):
     await repository.upsert([aoi("a")])
 
