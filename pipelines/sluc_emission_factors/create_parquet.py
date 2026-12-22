@@ -11,9 +11,12 @@ changes.
 import argparse
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from pipelines.sluc_emission_factors.factor_tables import reshape_factor_table
 
@@ -25,23 +28,36 @@ FACTOR_TABLE_NAME = re.compile(r"EF_ADM(?P<level>\d)_[A-Z]{4}_(?P<gas>\w+)\.csv"
 ADMIN_LEVELS = {"0", "1", "2"}
 
 
+@dataclass(frozen=True)
+class Provenance:
+    """Where a built sLUC parquet came from, stored in its file metadata.
+
+    gcsc_commit: the GCSC commit the factor tables were read from.
+    pipeline_commit: the commit of this pipeline that built it, with a "-dirty"
+        suffix if built with uncommitted changes.
+    years: the reporting years included.
+    """
+
+    gcsc_commit: str
+    pipeline_commit: str
+    years: list[int]
+
+
+def run_git(repo: Path, *args: str) -> str:
+    """Run a git command in repo and return its output."""
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
 def check_gcsc_checkout(gcsc_dir: Path, gcsc_commit: str) -> None:
     """Check that the GCSC checkout is at gcsc_commit and has no local changes."""
-
-    def git(*args: str) -> str:
-        return subprocess.run(
-            ["git", "-C", str(gcsc_dir), *args],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-
-    head = git("rev-parse", "HEAD")
-    pinned = git("rev-parse", "--verify", f"{gcsc_commit}^{{commit}}")
+    head = run_git(gcsc_dir, "rev-parse", "HEAD")
+    pinned = run_git(gcsc_dir, "rev-parse", "--verify", f"{gcsc_commit}^{{commit}}")
     if head != pinned:
         raise ValueError(f"GCSC checkout is at {head}, not {pinned}")
     # Untracked files count too: a stray CSV would be read as a factor table.
-    if git("status", "--porcelain"):
+    if run_git(gcsc_dir, "status", "--porcelain"):
         raise ValueError(f"GCSC checkout at {gcsc_dir} has local changes")
 
 
@@ -71,6 +87,22 @@ def read_factor_tables(gcsc_dir: Path, years: list[int]) -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True)
 
 
+def write_factors_parquet(
+    factors: pd.DataFrame, output: Path, provenance: Provenance
+) -> None:
+    """Write the factor table to parquet, with its provenance in the file metadata."""
+    table = pa.Table.from_pandas(factors, preserve_index=False)
+    provenance_metadata = {
+        b"gcsc_commit": provenance.gcsc_commit.encode(),
+        b"pipeline_commit": provenance.pipeline_commit.encode(),
+        b"years": ",".join(str(year) for year in provenance.years).encode(),
+    }
+    table = table.replace_schema_metadata(
+        {**table.schema.metadata, **provenance_metadata}
+    )
+    pq.write_table(table, output)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("gcsc_dir", type=Path)
@@ -81,8 +113,18 @@ def main() -> None:
     check_gcsc_checkout(args.gcsc_dir, args.gcsc_commit)
 
     # The API serves 2020 to 2024; GCSC's 2025 factors are not in Horizon yet.
-    factors = read_factor_tables(args.gcsc_dir, years=[2020, 2021, 2022, 2023, 2024])
-    factors.to_parquet(args.output, index=False)
+    years = [2020, 2021, 2022, 2023, 2024]
+    factors = read_factor_tables(args.gcsc_dir, years=years)
+    provenance = Provenance(
+        gcsc_commit=run_git(args.gcsc_dir, "rev-parse", "HEAD"),
+        # Excluding tags gives the plain commit id rather than "<tag>-<n>-g<id>".
+        pipeline_commit=run_git(
+            Path(__file__).parent,
+            *["describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
+        ),
+        years=years,
+    )
+    write_factors_parquet(factors, args.output, provenance)
     print(f"Wrote {len(factors):,} rows to {args.output}")
 
 

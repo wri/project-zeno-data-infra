@@ -1,9 +1,15 @@
 import subprocess
 from pathlib import Path
 
+import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
-from pipelines.sluc_emission_factors.create_parquet import check_gcsc_checkout
+from pipelines.sluc_emission_factors.create_parquet import (
+    Provenance,
+    check_gcsc_checkout,
+    write_factors_parquet,
+)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -47,3 +53,19 @@ def test_a_checkout_with_local_edits_is_refused(gcsc_checkout):
 
     with pytest.raises(ValueError, match="local changes"):
         check_gcsc_checkout(gcsc_checkout, pinned)
+
+
+def test_the_parquet_records_the_sources_it_was_built_from(tmp_path):
+    factors = pd.DataFrame({"aoi_id": ["AFG"], "year": [2020]})
+    provenance = Provenance(
+        gcsc_commit="4146ada0", pipeline_commit="ab9d24b", years=[2020, 2021]
+    )
+    output = tmp_path / "factors.parquet"
+
+    write_factors_parquet(factors, output, provenance)
+
+    metadata = pq.read_schema(output).metadata
+    assert metadata[b"gcsc_commit"] == b"4146ada0"
+    assert metadata[b"pipeline_commit"] == b"ab9d24b"
+    assert metadata[b"years"] == b"2020,2021"
+    pd.testing.assert_frame_equal(pd.read_parquet(output), factors)
