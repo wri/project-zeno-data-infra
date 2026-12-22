@@ -15,7 +15,7 @@ INPUT_URIS = {
     Environment.production: {
         "admin_results_table_uri": (
             "s3://lcl-analytics/zonal-statistics/"
-            "admin-deforestation-luc-emissions-factor.parquet"
+            "admin-deforestation-luc-emissions-factor-v20261204.parquet"
         )
     },
 }
