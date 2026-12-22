@@ -70,6 +70,8 @@ class FakeListSubregions:
                 subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)],
                 next_offset=None,
             )
+        if parent.ids == ["CAN"]:
+            raise TimeoutError()
         if parent.ids != ["IDN"]:
             raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
         return Subregions(
@@ -235,6 +237,17 @@ def test_subregions_of_an_unknown_aoi_are_not_found(name_index):
     response = client.get("/v0/aois/admin/XYZ/subregions", headers=ADMIN)
 
     assert response.status_code == 404
+
+
+def test_subregions_that_take_too_long_suggest_a_smaller_area(name_index):
+    response = client.get(
+        "/v0/aois/admin/CAN/subregions",
+        params={"subregion_type": "mining_concession"},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 503
+    assert "smaller area" in response.json()["detail"]
 
 
 def test_the_world_lists_countries_as_its_subregions(name_index):

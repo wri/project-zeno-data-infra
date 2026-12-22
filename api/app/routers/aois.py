@@ -159,6 +159,16 @@ async def list_subregions(
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     except UnsupportedSubregionsError as error:
         raise HTTPException(status_code=422, detail=str(error))
+    except TimeoutError:
+        # Listing reads every candidate's geometry, so a large area with many
+        # small AOIs (such as Canada's mining claims) can take too long.
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Listing {subregion_type.value} within {aoi_type} {aoi_id} took "
+                "too long. Try a smaller area, such as one of its admin subregions."
+            ),
+        )
     return AoiSubregionsResponse(
         total=found.total,
         next_offset=found.next_offset,
