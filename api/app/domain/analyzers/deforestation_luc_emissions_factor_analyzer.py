@@ -14,14 +14,16 @@ INPUT_URIS = {
     Environment.staging: {},
     Environment.production: {
         "admin_results_table_uri": (
-            "s3://lcl-analytics/zonal-statistics/admin-deforestation-luc-emissions-factor.parquet"
+            "s3://lcl-analytics/zonal-statistics/"
+            "admin-deforestation-luc-emissions-factor.parquet"
         )
     },
 }
 
 
 class DeforestationLUCEmissionsFactorAnalyzer(Analyzer):
-    """Get the emissions factor, emissions and crop production yields based on land use change."""
+    """Get the emissions factor, emissions and crop production yields based on
+    land use change."""
 
     def __init__(
         self,
@@ -55,7 +57,12 @@ class DeforestationLUCEmissionsFactorAnalyzer(Analyzer):
         aoi_ids = get_sql_in_list(analytics_in.aoi.ids)
         gas_types = get_sql_in_list(analytics_in.gas_types)
         crop_types = get_sql_in_list(analytics_in.crop_types)
-        query = f"select * from data_source where aoi_id in {aoi_ids} and gas_type in {gas_types} and crop_type in {crop_types} and year >= {analytics_in.start_year} and year <= {analytics_in.end_year}"
+        query = (
+            f"select * from data_source where aoi_id in {aoi_ids}"
+            f" and gas_type in {gas_types} and crop_type in {crop_types}"
+            f" and year >= {analytics_in.start_year}"
+            f" and year <= {analytics_in.end_year}"
+        )
 
         df = await self.query_service.execute(query)
         df["aoi_type"] = ["admin"] * len(df["aoi_id"])
