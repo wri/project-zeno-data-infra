@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,6 +30,9 @@ def commit_file(repo: Path, name: str, text: str) -> str:
 
 @pytest.fixture
 def gcsc_checkout(tmp_path) -> Path:
+    # The pipelines image that CI runs tests in has no git.
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
     git(tmp_path, "init", "-q")
     return tmp_path
 
