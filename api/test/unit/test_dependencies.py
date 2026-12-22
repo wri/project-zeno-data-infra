@@ -73,11 +73,8 @@ class TestGetEnvironmentDependency:
                     )
 
 
-def aoi_types():
-    types = set()
-    for literal in get_args(AoiType):
-        types.update(get_args(literal))
-    return types
+def aoi_types() -> set[str]:
+    return set(get_args(AoiType))
 
 
 def test_each_aoi_type_has_a_geometry_source():

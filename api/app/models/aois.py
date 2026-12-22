@@ -16,15 +16,13 @@ from .common.areas_of_interest import (
 )
 from .common.base import Response, StrictBaseModel
 
-AoiType = Union[
-    Literal[
-        "admin",
-        "key_biodiversity_area",
-        "protected_area",
-        "indigenous_land",
-        "custom_aoi",
-        "global",
-    ],
+AoiType = Literal[
+    "admin",
+    "key_biodiversity_area",
+    "protected_area",
+    "indigenous_land",
+    "custom_aoi",
+    "global",
     ConcessionType,
 ]
 SearchableAoiType = Literal[

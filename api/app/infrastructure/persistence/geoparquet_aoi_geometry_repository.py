@@ -1,6 +1,6 @@
 import asyncio
 from functools import lru_cache
-from typing import List, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
 import pyarrow as pa
 import pyarrow.compute as compute
@@ -37,18 +37,19 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
             asyncio.to_thread(self._read, aoi.ids), timeout=self.timeout_seconds
         )
 
-    async def names(self, aoi):
+    async def names(self, aoi) -> List[Optional[str]]:
         if not self.name_columns:
             return await super().names(aoi)
         return await asyncio.wait_for(
             asyncio.to_thread(self.read_names, aoi.ids), timeout=self.timeout_seconds
         )
 
-    def read_names(self, aoi_ids):
+    def read_names(self, aoi_ids: List[str]) -> List[Optional[str]]:
         table = self.read_rows(aoi_ids, ["aoi_id", *self.name_columns])
-        by_id = {}
-        for row in table.to_pylist():
-            by_id[row["aoi_id"]] = deepest_name(row, self.name_columns)
+        by_id = {
+            row["aoi_id"]: deepest_name(row, self.name_columns)
+            for row in table.to_pylist()
+        }
         return [by_id.get(aoi_id) for aoi_id in aoi_ids]
 
     async def bounds(self, aoi):
@@ -119,7 +120,9 @@ def box_edges(box):
     return (box["xmin"], box["ymin"], box["xmax"], box["ymax"])
 
 
-def deepest_name(row, name_columns: Tuple[str, ...]) -> Optional[str]:
+def deepest_name(
+    row: Mapping[str, Any], name_columns: Tuple[str, ...]
+) -> Optional[str]:
     """The last of the name columns with a name. Admin areas carry their
     parents' names too, so the deepest level named is the area's own."""
     named = [row[column] for column in name_columns if row[column]]

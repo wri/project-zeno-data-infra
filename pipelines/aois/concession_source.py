@@ -66,7 +66,7 @@ class ConcessionSource(VectorFileSource):
         return features
 
 
-def clean_text(value, markers: frozenset[str] = frozenset()) -> str | None:
+def clean_text(value: object, markers: frozenset[str] = frozenset()) -> str | None:
     """The value trimmed, or None when it is missing or a no-data marker."""
     if value is None or pd.isna(value):
         return None
