@@ -299,17 +299,15 @@ def create_points_export_analysis_service(
     status_code=202,
     summary="Create VIIRS Fire Alerts Points Export Task",
     description=(
-        "Write the VIIRS fire detections in one admin, saved custom, protected, "
-        "key biodiversity or indigenous area to a CSV or zipped shapefile, one "
-        "row per detection with its point (lat, lon), date, UTC time, "
-        "confidence, fire radiative power and brightness temperatures, newest "
-        "first. Only the days the daily counts cover are served (the last 365, "
-        "through the latest complete day), and at most "
-        f"{POINTS_EXPORT_MAX_POINTS:,} detections "
-        "are written; the result metadata gives the stored and served date "
-        "ranges and whether the file was cut at that cap. Once saved, the "
-        "result's `download_url` fetches the file for an hour; poll again for "
-        "a fresh one."
+        "Write the VIIRS fire detections in one admin, saved custom, protected, key "
+        "biodiversity or indigenous area to a CSV or zipped shapefile, one row per "
+        "detection with its point (lat, lon), date, UTC time, confidence, fire "
+        "radiative power and brightness temperatures, newest first. Only the days the "
+        "daily counts cover are served (the last 365, through the latest complete "
+        f"day), and at most {POINTS_EXPORT_MAX_POINTS:,} detections are written; the "
+        "result metadata gives the stored and served date ranges and whether the file "
+        "was cut at that cap. Once saved, the result's `download_url` fetches the file "
+        "for an hour; poll again for a fresh one."
     ),
 )
 async def create_points_export(

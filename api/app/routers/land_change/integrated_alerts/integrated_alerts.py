@@ -429,15 +429,13 @@ def create_points_export_analysis_service(
     status_code=202,
     summary="Create Integrated Alerts Points Export Task",
     description=(
-        "Write the integrated alerts in one admin or saved custom area to a CSV "
-        "or zipped shapefile, one row per alert pixel with the same columns as "
-        "`/points`, "
+        "Write the integrated alerts in one admin or saved custom area to a CSV or "
+        "zipped shapefile, one row per alert pixel with the same columns as `/points`, "
         "newest first. Only the most recent alerts are stored, and at most "
         f"{POINTS_EXPORT_MAX_POINTS:,} are written; the result metadata gives the "
-        "stored and served "
-        "date ranges and whether the file was cut at that cap. Once saved, the "
-        "result's `download_url` fetches the file for an hour; poll again for a "
-        "fresh one."
+        "stored and served date ranges and whether the file was cut at that cap. Once "
+        "saved, the result's `download_url` fetches the file for an hour; poll again "
+        "for a fresh one."
     ),
 )
 async def create_points_export(
