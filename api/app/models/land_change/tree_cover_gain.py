@@ -5,6 +5,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
+    ConcessionAreaOfInterest,
     CustomAreaOfInterest,
     GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
@@ -19,6 +20,7 @@ AoiUnion = Union[
     AdminAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
+    ConcessionAreaOfInterest,
     IndigenousAreaOfInterest,
     CustomAreaOfInterest,
     GlobalAreaOfInterest,

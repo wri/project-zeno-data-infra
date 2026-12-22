@@ -104,13 +104,19 @@ async def get_aoi(
         )
     try:
         geometries, areas_ha = await geometry_repository.load(aoi)
+        names = await geometry_repository.names(aoi)
     except AoiNotFoundError:
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     return AoiFeatureResponse(
         data=AoiFeature(
             id=aoi_id,
             geometry=mapping(geometries[0]),
-            properties={"aoi_type": aoi_type, "area_ha": areas_ha[0]},
+            properties={
+                "aoi_type": aoi_type,
+                "area_ha": areas_ha[0],
+                "name": names[0],
+                "bbox": list(geometries[0].bounds),
+            },
         )
     )
 
@@ -153,6 +159,16 @@ async def list_subregions(
         raise HTTPException(status_code=404, detail=f"No {aoi_type} AOI {aoi_id}.")
     except UnsupportedSubregionsError as error:
         raise HTTPException(status_code=422, detail=str(error))
+    except TimeoutError:
+        # Listing reads every candidate's geometry, so a large area with many
+        # small AOIs (such as Canada's mining claims) can take too long.
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Listing {subregion_type.value} within {aoi_type} {aoi_id} took "
+                "too long. Try a smaller area, such as one of its admin subregions."
+            ),
+        )
     return AoiSubregionsResponse(
         total=found.total,
         next_offset=found.next_offset,

@@ -64,7 +64,25 @@ def predefined_aoi_uris() -> dict[str, str]:
         # Must be the Landmark release in pipelines/aois/sources.py, which is
         # the release Zeno ingests.
         "indigenous_land": f"{vectors}/landmark/v20250625.1/aois.parquet",
+        "oil_palm_concession": f"{vectors}/oil_palm/v2025.1/aois.parquet",
+        "rspo_oil_palm_concession": f"{vectors}/rspo_oil_palm/v2025.1/aois.parquet",
+        "logging_concession": f"{vectors}/logging/v2025.1/aois.parquet",
+        "mining_concession": f"{vectors}/mining/v2025.1/aois.parquet",
+        "wood_fiber_concession": f"{vectors}/wood_fiber/v2025.1/aois.parquet",
     }
+
+
+def predefined_aoi_name_columns() -> dict[str, tuple[str, ...]]:
+    """The columns naming each predefined AOI dataset's areas. Admin areas
+    carry a name per level, and their own is the deepest named."""
+    admin_levels = tuple(f"name_{level}" for level in range(1, 6))
+    names: dict[str, tuple[str, ...]] = {
+        "admin": ("country", *admin_levels),
+        "key_biodiversity_area": ("intname",),
+    }
+    for aoi_type in predefined_aoi_uris():
+        names.setdefault(aoi_type, ("name",))
+    return names
 
 
 def predefined_aoi_row_group_uris() -> dict[str, str]:
@@ -81,9 +99,10 @@ def get_aoi_geometry_repository() -> AoiGeometryRepository:
     """Geometries for predefined AOIs and for stored custom AOIs."""
     repositories: dict[str, AoiGeometryRepository] = {}
     row_groups = predefined_aoi_row_group_uris()
+    name_columns = predefined_aoi_name_columns()
     for aoi_type, uri in predefined_aoi_uris().items():
         repositories[aoi_type] = GeoParquetAoiGeometryRepository(
-            uri, row_groups.get(aoi_type)
+            uri, row_groups.get(aoi_type), name_columns=name_columns[aoi_type]
         )
     repositories["custom_aoi"] = get_custom_aoi_repository()
     return AoiTypeRoutingGeometryRepository(repositories)
@@ -97,18 +116,16 @@ def get_country_ids() -> tuple[str, ...]:
 
 
 def get_list_subregions() -> ListSubregions:
-    """Lists predefined AOIs within an AOI. Name columns differ per dataset."""
+    """Lists predefined AOIs within an AOI. Admin areas are found by id, the
+    rest by geometry."""
     uris = predefined_aoi_uris()
-    name_columns = {
-        "key_biodiversity_area": "intname",
-        "protected_area": "name",
-        "indigenous_land": "name",
-    }
+    name_columns = predefined_aoi_name_columns()
     intersecting: dict[str, IntersectingSubregions] = {}
-    for aoi_type, name_column in name_columns.items():
-        intersecting[aoi_type] = GeoParquetIntersectingSubregions(
-            uris[aoi_type], aoi_type, name_column
-        )
+    for aoi_type, uri in uris.items():
+        if aoi_type != "admin":
+            intersecting[aoi_type] = GeoParquetIntersectingSubregions(
+                uri, aoi_type, name_columns[aoi_type]
+            )
     return ListSubregions(
         admin=GeoParquetAdminSubregions(uris["admin"]),
         intersecting=intersecting,

@@ -5,6 +5,7 @@ from pydantic import Field, PrivateAttr
 from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
+    ConcessionAreaOfInterest,
     CustomAreaOfInterest,
     GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
@@ -18,6 +19,7 @@ ANALYTICS_NAME = "land_cover_change"
 AoiUnion = Union[
     AdminAreaOfInterest,
     ProtectedAreaOfInterest,
+    ConcessionAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     IndigenousAreaOfInterest,
     CustomAreaOfInterest,
