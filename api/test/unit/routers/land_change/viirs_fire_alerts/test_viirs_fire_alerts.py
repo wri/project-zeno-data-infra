@@ -22,18 +22,28 @@ from test.unit.domain.analyzers.test_viirs_fire_alerts_analyzer import (
     make_analyzer,
     write_counts_table,
 )
+from test.unit.domain.analyzers.test_viirs_fire_alerts_points_export_analyzer import (
+    FakeGeometryRepository,
+    InMemoryAlertDetails,
+    detection,
+)
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.analyzers.viirs_fire_alerts_points_export_analyzer import (
+    ViirsFireAlertsPointsExportAnalyzer,
+)
 from app.domain.models.analysis import Analysis
 from app.domain.models.environment import Environment
+from app.infrastructure.export.alert_points_files import ALERT_POINTS_FILE_TYPES
 from app.infrastructure.persistence.file_system_analysis_repository import (
     FileSystemAnalysisRepository,
 )
 from app.main import app
 from app.models.land_change.viirs_fire_alerts import (
     ANALYTICS_NAME,
+    POINTS_EXPORT_ANALYTICS_NAME,
     UNSUPPORTED_AREA_TYPE,
 )
 from app.routers.land_change.viirs_fire_alerts import viirs_fire_alerts
@@ -312,3 +322,160 @@ def test_result_request_while_the_analysis_initializes_says_to_retry(api):
     assert response.status_code == 200
     assert response.headers["Retry-After"] == "1"
     assert response.json()["data"]["status"] is None
+
+
+# ── Points export ──────────────────────────────────────────────────────────
+
+EXPORT_URL = f"{URL}/points/exports"
+
+
+class FakeExportFileStore:
+    def __init__(self):
+        self.files = {}
+
+    async def write_file(self, key, path, content_type):
+        self.files[key] = path.read_bytes()
+
+    async def presign_download_url(self, key, filename, expires_seconds):
+        return (
+            f"https://downloads.test/{key}?filename={filename}"
+            f"&expires={expires_seconds}"
+        )
+
+
+@pytest.fixture
+def export_api():
+    """The app with the export's version, date range, analysis service and
+    file store replaced, and everything undone afterwards."""
+    repository = FileSystemAnalysisRepository(POINTS_EXPORT_ANALYTICS_NAME)
+    file_store = FakeExportFileStore()
+
+    def export_service():
+        return AnalysisService(
+            analysis_repository=repository,
+            analyzer=ViirsFireAlertsPointsExportAnalyzer(
+                points_repository=InMemoryAlertDetails(
+                    [detection(0.5, 0.2, date(2026, 8, 10))]
+                ),
+                file_store=file_store,
+                geometry_repository=FakeGeometryRepository(),
+                file_types=ALERT_POINTS_FILE_TYPES,
+                version=VERSION,
+                date_range=DATE_RANGE,
+                input_uris={"admin_results_table_uri": "counts.parquet"},
+                otf_timeout_seconds=60,
+            ),
+            event=POINTS_EXPORT_ANALYTICS_NAME,
+        )
+
+    app.dependency_overrides[get_latest_viirs_fire_alerts_version] = lambda: VERSION
+    app.dependency_overrides[
+        viirs_fire_alerts.create_points_export_analysis_service
+    ] = export_service
+    app.dependency_overrides[
+        viirs_fire_alerts.get_points_export_analysis_repository
+    ] = lambda: repository
+    app.dependency_overrides[viirs_fire_alerts.get_export_file_store] = (
+        lambda: file_store
+    )
+    resource_ids = []
+    yield resource_ids, file_store
+    app.dependency_overrides.clear()
+    for resource_id in resource_ids:
+        delete_resource_files(POINTS_EXPORT_ANALYTICS_NAME, resource_id)
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        {"aoi": {"type": "admin", "ids": ["BRA.14"]}},
+        {"aoi": {"type": "admin", "ids": ["BRA.14", "BRA.1"]}, "format": "csv"},
+        {"aoi": {"type": "admin", "ids": ["BRA.14"]}, "format": "geojson"},
+        {
+            "aoi": {"type": "admin", "ids": ["BRA.14"]},
+            "format": "csv",
+            "alert_confidence": ["highest"],
+        },
+        {
+            "aoi": {"type": "admin", "ids": ["BRA.14"]},
+            "format": "csv",
+            "start_date": "2026-09-01",
+            "end_date": "2026-08-01",
+        },
+        {
+            "aoi": {
+                "type": "feature_collection",
+                "feature_collection": {"type": "FeatureCollection", "features": []},
+            },
+            "format": "csv",
+        },
+    ],
+    ids=[
+        "no_format",
+        "two_aois",
+        "unknown_format",
+        "unknown_confidence",
+        "end_before_start",
+        "drawn_area",
+    ],
+)
+def test_export_request_that_is_not_one_saved_area_and_known_options_gets_422(
+    export_api, request_body
+):
+    app.dependency_overrides[
+        viirs_fire_alerts.create_points_export_analysis_service
+    ] = lambda: None
+
+    response = client.post(EXPORT_URL, json=request_body)
+
+    assert response.status_code == 422
+
+
+def test_export_post_then_get_returns_a_fresh_download_url(export_api):
+    resource_ids, file_store = export_api
+
+    created = client.post(
+        EXPORT_URL,
+        json={"aoi": {"type": "admin", "ids": ["BRA.14"]}, "format": "csv"},
+    )
+    link = created.json()["data"]["link"]
+    resource_ids.append(link.rsplit("/", 1)[1])
+    result = client.get(f"{EXPORT_URL}/{resource_ids[0]}")
+
+    assert created.status_code == 202
+    assert link.startswith(f"http://testserver{EXPORT_URL}/")
+    data = result.json()["data"]
+    assert data["status"] == "saved"
+    (file_key,) = file_store.files
+    assert file_key.startswith(f"{POINTS_EXPORT_ANALYTICS_NAME}/{VERSION}/")
+    filename = "viirs_fire_alerts_BRA.14_2025-12-09_2026-12-08.csv"
+    assert data["result"] == {
+        "download_url": (
+            f"https://downloads.test/{file_key}?filename={filename}&expires=3600"
+        ),
+        "filename": filename,
+        "format": "csv",
+        "point_count": 1,
+    }
+    assert data["metadata"]["alerts"]["version"] == VERSION
+    assert data["metadata"]["truncated"] == {"BRA.14": False}
+
+
+def test_export_request_for_an_unsaved_custom_area_gets_404(export_api, monkeypatch):
+    class NoSavedIds:
+        async def list_saved_ids(self, aoi_ids):
+            return set()
+
+    monkeypatch.setattr(viirs_fire_alerts, "get_custom_aoi_repository", NoSavedIds)
+    # Building an analysis would fail, so a 404 shows the request stopped first.
+    app.dependency_overrides[
+        viirs_fire_alerts.create_points_export_analysis_service
+    ] = lambda: None
+
+    response = client.post(
+        EXPORT_URL,
+        json={"aoi": {"type": "custom_aoi", "ids": ["not-yet-saved"]}, "format": "csv"},
+    )
+
+    assert response.status_code == 404
+    assert "not-yet-saved" in response.json()["detail"]

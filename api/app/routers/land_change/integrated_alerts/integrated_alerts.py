@@ -35,7 +35,6 @@ from app.infrastructure.external_services.duck_db_query_service import (
     DuckDbPrecalcQueryService,
 )
 from app.infrastructure.persistence.aws_dynamodb_s3_analysis_repository import (
-    RESULTS_BUCKET_NAME,
     AwsDynamoDbS3AnalysisRepository,
 )
 from app.infrastructure.persistence.parquet_alert_points_repository import (
@@ -48,6 +47,7 @@ from app.infrastructure.persistence.results_table_coverage import (
 from app.infrastructure.persistence.s3_export_file_store import (
     S3ExportFileStore,
 )
+from app.models.common.alert_points_export import POINTS_EXPORT_MAX_POINTS
 from app.models.common.analysis import AnalysisStatus, AnalyticsOut
 from app.models.common.base import DataMartResourceLinkResponse
 from app.models.land_change.integrated_alerts import (
@@ -66,6 +66,10 @@ from app.models.land_change.integrated_alerts import (
     IntegratedAlertsPointsExportResponse,
     IntegratedAlertsPointsResponse,
     decode_cursor,
+)
+from app.routers.alert_points_exports import (
+    download_result,
+    get_export_file_store,
 )
 from app.routers.common_analytics import (
     create_analysis,
@@ -383,22 +387,12 @@ async def get_integrated_alerts_points_result(
     )
 
 
-# Long enough to start a large download, short enough that a shared link lapses.
-DOWNLOAD_URL_EXPIRES_SECONDS = 3600
-
-
 def get_points_export_analysis_repository(request: Request) -> AnalysisRepository:
     return AwsDynamoDbS3AnalysisRepository(
         POINTS_EXPORT_ANALYTICS_NAME,
         request.app.state.dynamodb_table,
         request.app.state.s3_client,
     )
-
-
-def get_export_file_store(request: Request) -> S3ExportFileStore:
-    if RESULTS_BUCKET_NAME is None:
-        raise RuntimeError("ANALYSIS_RESULTS_BUCKET_NAME is not set.")
-    return S3ExportFileStore(request.app.state.s3_client, RESULTS_BUCKET_NAME)
 
 
 def create_points_export_analysis_service(
@@ -435,14 +429,13 @@ def create_points_export_analysis_service(
     status_code=202,
     summary="Create Integrated Alerts Points Export Task",
     description=(
-        "Write the integrated alerts in one admin or saved custom area to a CSV "
-        "or zipped shapefile, one row per alert pixel with the same columns as "
-        "`/points`, "
+        "Write the integrated alerts in one admin or saved custom area to a CSV or "
+        "zipped shapefile, one row per alert pixel with the same columns as `/points`, "
         "newest first. Only the most recent alerts are stored, and at most "
-        "1,000,000 are written; the result metadata gives the stored and served "
-        "date ranges and whether the file was cut at that cap. Once saved, the "
-        "result's `download_url` fetches the file for an hour; poll again for a "
-        "fresh one."
+        f"{POINTS_EXPORT_MAX_POINTS:,} are written; the result metadata gives the "
+        "stored and served date ranges and whether the file was cut at that cap. Once "
+        "saved, the result's `download_url` fetches the file for an hour; poll again "
+        "for a fresh one."
     ),
 )
 async def create_points_export(
@@ -497,17 +490,5 @@ async def get_integrated_alerts_points_export_result(
         points_export.status == AnalysisStatus.saved
         and points_export.result is not None
     ):
-        # The stored result keeps the file's key; links are made per request so
-        # a cached result never hands out an expired one.
-        stored = points_export.result
-        points_export.result = {
-            "download_url": await file_store.presign_download_url(
-                stored["file_key"],
-                stored["filename"],
-                DOWNLOAD_URL_EXPIRES_SECONDS,
-            ),
-            "filename": stored["filename"],
-            "format": stored["format"],
-            "point_count": stored["point_count"],
-        }
+        points_export.result = await download_result(points_export.result, file_store)
     return IntegratedAlertsPointsExportResponse(data=points_export, status="success")

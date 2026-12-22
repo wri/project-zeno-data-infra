@@ -849,6 +849,25 @@ resource "aws_s3_bucket_lifecycle_configuration" "analysis_results" {
       days_after_initiation = 1
     }
   }
+
+  # The same for fire alerts, but their counts version changes daily, so a
+  # file is stale after a day; a week leaves room for a link still in use.
+  rule {
+    id     = "expire-viirs-points-exports"
+    status = "Enabled"
+
+    filter {
+      prefix = "viirs_fire_alerts_points_export/"
+    }
+
+    expiration {
+      days = 7
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
 }
 
 resource "aws_dynamodb_table" "analyses" {

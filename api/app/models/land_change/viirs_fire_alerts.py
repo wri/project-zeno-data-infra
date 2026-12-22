@@ -7,11 +7,15 @@ from app.models.common.analysis import AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
+    IndigenousAreaOfInterest,
+    KeyBiodiversityAreaOfInterest,
+    ProtectedAreaOfInterest,
     SavedCustomAreaOfInterest,
 )
 from app.models.common.base import Response, StrictBaseModel
 
 ANALYTICS_NAME = "viirs_fire_alerts"
+POINTS_EXPORT_ANALYTICS_NAME = "viirs_fire_alerts_points_export"
 AlertConfidence = Literal["low", "nominal", "high"]
 CONFIDENCE_ORDER: tuple[AlertConfidence, ...] = get_args(AlertConfidence)
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
@@ -162,3 +166,128 @@ class ViirsFireAlertsLatest(StrictBaseModel):
 
 class ViirsFireAlertsLatestResponse(Response):
     data: ViirsFireAlertsLatest
+
+
+# The export reads the raw points, so it takes any area whose geometry can be
+# loaded, as the integrated alerts export does; drawn areas aren't saved, so
+# there is no id to name the file for.
+ViirsPointsExportAoi = Union[
+    AdminAreaOfInterest,
+    SavedCustomAreaOfInterest,
+    ProtectedAreaOfInterest,
+    KeyBiodiversityAreaOfInterest,
+    IndigenousAreaOfInterest,
+]
+
+
+class ViirsFireAlertsPointsExportIn(AnalyticsIn):
+    _analytics_name: str = PrivateAttr(default=POINTS_EXPORT_ANALYTICS_NAME)
+    _version: str = PrivateAttr(default="v20261201")
+    aoi: Annotated[ViirsPointsExportAoi, Field(discriminator="type")] = Field(
+        ...,
+        title="AOI",
+        description=(
+            "Admin, saved custom, protected, key biodiversity or indigenous area "
+            "to list detections in, one per request: one id in `ids`."
+        ),
+    )
+    start_date: Optional[str] = Field(
+        default=None,
+        title="Start Date",
+        description=(
+            "Must be in YYYY-MM-DD date format. Only the last 365 days of "
+            "detections are served (see the result metadata), so earlier dates "
+            "are left out. Defaults to the first served date."
+        ),
+        pattern=DATE_REGEX,
+        examples=["2026-08-01"],
+    )
+    end_date: Optional[str] = Field(
+        default=None,
+        title="End Date",
+        description=(
+            "Must be in YYYY-MM-DD date format. Defaults to the latest complete "
+            "day of detections."
+        ),
+        pattern=DATE_REGEX,
+        examples=["2026-08-31"],
+    )
+    alert_confidence: Optional[List[AlertConfidence]] = Field(
+        default=None,
+        min_length=1,
+        title="Alert Confidence",
+        description="Only list detections of these confidence levels. Defaults to all.",
+    )
+    format: Literal["csv", "shp"] = Field(
+        ...,
+        title="Format",
+        description=(
+            "csv: one row per detection with columns lat, lon, alert_date, "
+            "alert_time (UTC, HHMM), alert_confidence, frp (fire radiative "
+            "power, MW), bright_ti4 and bright_ti5 (brightness temperatures, "
+            "K). shp: a zipped point shapefile (EPSG:4326) with the same "
+            "attributes, alert_confidence renamed to confidence to fit "
+            "shapefile limits."
+        ),
+    )
+
+    @field_validator("alert_confidence", mode="after")
+    @classmethod
+    def one_of_each_confidence_in_order(
+        cls, levels: Optional[List[AlertConfidence]]
+    ) -> Optional[List[AlertConfidence]]:
+        # As for the counts: requests for the same detections share a
+        # thumbprint and a cached file.
+        if levels is None:
+            return None
+        return [level for level in CONFIDENCE_ORDER if level in levels]
+
+    @field_validator("start_date", "end_date", mode="after")
+    @classmethod
+    def is_a_calendar_date(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        try:
+            parse_date(value)
+        except ValueError:
+            raise ValueError(f"{value} is not a valid calendar date") from None
+        return value
+
+    @model_validator(mode="after")
+    def end_date_not_before_start_date(self) -> "ViirsFireAlertsPointsExportIn":
+        if (
+            self.start_date is not None
+            and self.end_date is not None
+            and parse_date(self.end_date) < parse_date(self.start_date)
+        ):
+            raise ValueError("end_date must be on or after start_date")
+        return self
+
+    @model_validator(mode="after")
+    def one_aoi(self) -> "ViirsFireAlertsPointsExportIn":
+        if len(self.aoi.ids) > 1:
+            raise ValueError(
+                "The points export takes 1 AOI per request for now: send one id."
+            )
+        return self
+
+
+class ViirsFireAlertsPointsExport(StrictBaseModel):
+    result: Optional[dict] = {
+        "download_url": "https://gnw-analytics-api-analysis-results.s3.amazonaws.com/",
+        "filename": "viirs_fire_alerts_BRA.14_2026-08-01_2026-08-31.csv",
+        "format": "csv",
+        "point_count": 1532,
+    }
+    metadata: Optional[dict] = None
+    message: Optional[str] = None
+    status: AnalysisStatus
+
+    model_config = {
+        "from_attributes": True,
+        "validate_by_name": True,
+    }
+
+
+class ViirsFireAlertsPointsExportResponse(Response):
+    data: ViirsFireAlertsPointsExport

@@ -13,9 +13,11 @@ from pipelines.subscription_emails import sending
 from pipelines.viirs_fire_alerts import admin_counts, emails
 from pipelines.viirs_fire_alerts.iceberg_alert_store import IcebergAlertStore
 from pipelines.viirs_fire_alerts.prefect_flows import viirs_emails_flow
+from pipelines.viirs_fire_alerts.prefect_flows.viirs_fire_alerts_flow import (
+    ALERTS_TABLE,
+)
 from pipelines.zeno_api import Subscription
 
-TABLE = "alerts.viirs_fire_alerts"
 # The finest admin units of the admin counts.
 ADMIN_UNITS = gpd.GeoDataFrame(
     {"aoi_id": ["BRA.14.1", "IDN.26.1"]},
@@ -54,7 +56,8 @@ def store(tmp_path, monkeypatch) -> IcebergAlertStore:
         viirs_emails_flow, "result_uri", lambda version: f"{tmp_path}/{version}.parquet"
     )
     monkeypatch.setattr(viirs_emails_flow, "latest_uri", lambda: f"{tmp_path}/latest")
-    return IcebergAlertStore(catalog, TABLE, cell_level=13)
+    # The flow opens ALERTS_TABLE itself, so the store must use the same name.
+    return IcebergAlertStore(catalog, ALERTS_TABLE, cell_level=13)
 
 
 # A low confidence alert in no area, appended to make the days before it
