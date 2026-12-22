@@ -6,15 +6,24 @@ from pydantic import Field, TypeAdapter
 from .common.areas_of_interest import (
     GLOBAL_AOI_ID,
     AdminAreaOfInterest,
+    ConcessionAreaOfInterest,
+    ConcessionType,
     GlobalAreaOfInterest,
     IndigenousAreaOfInterest,
     KeyBiodiversityAreaOfInterest,
     ProtectedAreaOfInterest,
+    SavedCustomAreaOfInterest,
 )
 from .common.base import Response, StrictBaseModel
 
 AoiType = Literal[
-    "admin", "key_biodiversity_area", "protected_area", "indigenous_land", "global"
+    "admin",
+    "key_biodiversity_area",
+    "protected_area",
+    "indigenous_land",
+    "custom_aoi",
+    "global",
+    ConcessionType,
 ]
 SearchableAoiType = Literal[
     "admin",
@@ -39,6 +48,11 @@ class SubregionType(str, Enum):
     key_biodiversity_area = "key_biodiversity_area"
     protected_area = "protected_area"
     indigenous_land = "indigenous_land"
+    oil_palm_concession = "oil_palm_concession"
+    rspo_oil_palm_concession = "rspo_oil_palm_concession"
+    logging_concession = "logging_concession"
+    mining_concession = "mining_concession"
+    wood_fiber_concession = "wood_fiber_concession"
 
 
 def subregion_type_and_level(
@@ -59,6 +73,8 @@ aoi_by_type = TypeAdapter(
             KeyBiodiversityAreaOfInterest,
             ProtectedAreaOfInterest,
             IndigenousAreaOfInterest,
+            SavedCustomAreaOfInterest,
+            ConcessionAreaOfInterest,
         ],
         Field(discriminator="type"),
     ]
@@ -96,7 +112,7 @@ class AoiSearchResponse(Response):
 class AoiSubregionOut(StrictBaseModel):
     aoi_type: AoiType
     aoi_id: str
-    name: str
+    name: Optional[str]
     bbox: Optional[List[float]] = Field(
         None, description="The AOI's bounding box as [xmin, ymin, xmax, ymax]."
     )

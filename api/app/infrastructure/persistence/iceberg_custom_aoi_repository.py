@@ -2,7 +2,7 @@ import asyncio
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import pyarrow as pa
 import s2sphere
@@ -40,6 +40,7 @@ from app.domain.repositories.aoi_geometry_repository import (
     AoiNotFoundError,
 )
 from app.domain.repositories.custom_aoi_repository import CustomAoiRepository
+from app.models.common.areas_of_interest import AreaOfInterest
 
 
 def custom_aoi_schema() -> Schema:
@@ -132,7 +133,7 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
     async def names_owned_by(self, user_id: str) -> List[CustomAoiSearchEntry]:
         return await asyncio.to_thread(self._names_owned_by, user_id)
 
-    async def load(self, aoi) -> Tuple[List[BaseGeometry], List[float]]:
+    async def load(self, aoi: AreaOfInterest) -> Tuple[List[BaseGeometry], List[float]]:
         rows = await asyncio.to_thread(
             self.read_rows, aoi.ids, ("aoi_id", "geometry", "area_ha")
         )
@@ -145,6 +146,11 @@ class IcebergCustomAoiRepository(CustomAoiRepository, AoiGeometryRepository):
             [shapely.from_wkb(row["geometry"]) for row in found],
             [row["area_ha"] for row in found],
         )
+
+    async def names(self, aoi: AreaOfInterest) -> List[Optional[str]]:
+        rows = await asyncio.to_thread(self.read_rows, aoi.ids, ("aoi_id", "name"))
+        by_id = {row["aoi_id"]: row["name"] for row in rows.to_pylist()}
+        return [by_id.get(aoi_id) for aoi_id in aoi.ids]
 
     def _upsert(self, aois: List[CustomAoi]) -> None:
         rows = to_arrow(aois, self.cell_level)

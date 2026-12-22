@@ -9,6 +9,7 @@ from app.domain.repositories.aoi_geometry_repository import (
     AoiGeometryRepository,
     AoiNotFoundError,
 )
+from app.models.common.areas_of_interest import AreaOfInterest
 
 
 class DataApiAoiGeometryRepository(AoiGeometryRepository):
@@ -19,7 +20,7 @@ class DataApiAoiGeometryRepository(AoiGeometryRepository):
         self.send_request = send_request or self._send_request
         self.timeout_seconds = timeout_seconds
 
-    async def load(self, aoi):
+    async def load(self, aoi: AreaOfInterest):
         dataset, id_column = self._dataset_for(aoi.type)
         url = f"https://data-api.globalforestwatch.org/dataset/{dataset}/latest/query"
         sql = (

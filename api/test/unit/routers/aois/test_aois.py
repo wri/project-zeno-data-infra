@@ -51,9 +51,12 @@ class FakeCustomAoiRepository:
 
 class FakeGeometryRepository:
     async def load(self, aoi):
-        if aoi.ids != ["BRA.14"]:
+        if aoi.ids != ["BRA.14"] and aoi.type == "admin":
             raise AoiNotFoundError(f"AOI ids not found: {aoi.ids}")
-        return [box(0, 0, 1, 1)], [12.5]
+        return [box(0, 0, 1, 2)], [12.5]
+
+    async def names(self, aoi):
+        return ["Pará"]
 
 
 class FakeListSubregions:
@@ -67,6 +70,8 @@ class FakeListSubregions:
                 subregions=[AoiSubregion("admin", "BRA", "Brazil", 8.5e8)],
                 next_offset=None,
             )
+        if parent.ids == ["CAN"]:
+            raise TimeoutError()
         if parent.ids != ["IDN"]:
             raise AoiNotFoundError(f"AOI ids not found: {parent.ids}")
         return Subregions(
@@ -146,7 +151,12 @@ def test_aoi_geometry_is_returned_as_a_geojson_feature(name_index):
     feature = response.json()["data"]
     assert (feature["type"], feature["id"]) == ("Feature", "BRA.14")
     assert feature["geometry"]["type"] == "Polygon"
-    assert feature["properties"] == {"aoi_type": "admin", "area_ha": 12.5}
+    assert feature["properties"] == {
+        "aoi_type": "admin",
+        "area_ha": 12.5,
+        "name": "Pará",
+        "bbox": [0.0, 0.0, 1.0, 2.0],
+    }
 
 
 def test_unknown_aoi_is_not_found(name_index):
@@ -155,10 +165,22 @@ def test_unknown_aoi_is_not_found(name_index):
     assert response.status_code == 404
 
 
-def test_custom_aois_are_not_yet_supported(name_index):
-    response = client.get("/v0/aois/custom_aoi/home", headers=ADMIN)
+@pytest.mark.parametrize("aoi_type", ["custom_aoi", "mining_concession"])
+def test_geometry_is_returned_for_custom_aois_and_concessions(name_index, aoi_type):
+    response = client.get(f"/v0/aois/{aoi_type}/123", headers=ADMIN)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    assert response.json()["data"]["properties"]["aoi_type"] == aoi_type
+
+
+def test_concessions_can_be_listed_as_subregions(name_index):
+    response = client.get(
+        "/v0/aois/admin/IDN/subregions",
+        params={"subregion_type": "oil_palm_concession"},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 200
 
 
 def test_search_can_be_limited_to_custom_aois(name_index):
@@ -215,6 +237,17 @@ def test_subregions_of_an_unknown_aoi_are_not_found(name_index):
     response = client.get("/v0/aois/admin/XYZ/subregions", headers=ADMIN)
 
     assert response.status_code == 404
+
+
+def test_subregions_that_take_too_long_suggest_a_smaller_area(name_index):
+    response = client.get(
+        "/v0/aois/admin/CAN/subregions",
+        params={"subregion_type": "mining_concession"},
+        headers=ADMIN,
+    )
+
+    assert response.status_code == 503
+    assert "smaller area" in response.json()["detail"]
 
 
 def test_the_world_lists_countries_as_its_subregions(name_index):

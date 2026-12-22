@@ -33,7 +33,7 @@ def protected_areas_uri(tmp_path):
 @pytest.mark.asyncio
 async def test_keeps_areas_inside_the_parent_only(protected_areas_uri):
     subregions = await GeoParquetIntersectingSubregions(
-        protected_areas_uri, "protected_area", "name"
+        protected_areas_uri, "protected_area", ("name",)
     ).within(box(0, 0, 10, 10))
 
     assert [subregion.aoi_id for subregion in subregions] == ["inside"]
@@ -72,7 +72,7 @@ async def test_keeps_areas_inside_a_parent_across_the_antimeridian(tmp_path):
     parent = MultiPolygon([box(172, 51, 180, 53), box(-180, 51, -130, 71)])
 
     subregions = await GeoParquetIntersectingSubregions(
-        uri, "protected_area", "name"
+        uri, "protected_area", ("name",)
     ).within(parent)
 
     assert sorted(subregion.aoi_id for subregion in subregions) == ["east", "west"]

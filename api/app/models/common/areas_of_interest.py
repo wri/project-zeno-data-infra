@@ -166,6 +166,28 @@ class IndigenousAreaOfInterest(AreaOfInterest):
     )
 
 
+ConcessionType = Literal[
+    "oil_palm_concession",
+    "rspo_oil_palm_concession",
+    "logging_concession",
+    "mining_concession",
+    "wood_fiber_concession",
+]
+
+
+class ConcessionAreaOfInterest(AreaOfInterest):
+    """Concessions from GFW's concession datasets, by `gfw_fid`."""
+
+    type: ConcessionType
+    ids: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_OTF_FEATURES,
+        title="List of GFW concession ids",
+        examples=[["7"]],
+    )
+
+
 class CustomAreaOfInterest(AreaOfInterest):
     type: Literal["feature_collection"] = "feature_collection"
     feature_collection: Dict[str, Any] = Field(
