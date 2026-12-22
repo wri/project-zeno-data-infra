@@ -1,3 +1,4 @@
+import os
 from typing import Dict
 
 import boto3
@@ -8,15 +9,27 @@ from fastapi import Response as FastAPIResponse
 from fastapi.responses import ORJSONResponse
 from pydantic import UUID5
 
-from app.dependencies import get_environment
+from app.dependencies import (
+    get_aoi_geometry_repository,
+    get_custom_aoi_catalog,
+    get_custom_aoi_repository,
+    get_environment,
+)
 from app.domain.analyzers.viirs_fire_alerts_analyzer import ViirsFireAlertsAnalyzer
 from app.domain.models.environment import Environment
 from app.domain.repositories.analysis_repository import AnalysisRepository
+from app.domain.repositories.aoi_geometry_repository import AoiGeometryRepository
+from app.domain.repositories.fire_alert_points_repository import (
+    FireAlertPointsRepository,
+)
 from app.infrastructure.external_services.duck_db_query_service import (
     DuckDbPrecalcQueryService,
 )
 from app.infrastructure.persistence.aws_dynamodb_s3_analysis_repository import (
     AwsDynamoDbS3AnalysisRepository,
+)
+from app.infrastructure.persistence.iceberg_fire_alert_points_repository import (
+    IcebergFireAlertPointsRepository,
 )
 from app.models.common.analysis import AnalyticsOut
 from app.models.common.base import DataMartResourceLinkResponse
@@ -28,7 +41,11 @@ from app.models.land_change.viirs_fire_alerts import (
     ViirsFireAlertsLatest,
     ViirsFireAlertsLatestResponse,
 )
-from app.routers.common_analytics import create_analysis, get_analysis
+from app.routers.common_analytics import (
+    create_analysis,
+    get_analysis,
+    reject_unsaved_custom_aois,
+)
 from app.use_cases.analysis.analysis_service import AnalysisService
 from app.use_cases.viirs_fire_alerts.alert_date_range import (
     AlertDateRange,
@@ -96,8 +113,20 @@ def get_analysis_repository(request: Request) -> AnalysisRepository:
     )
 
 
+def get_alert_points_repository() -> FireAlertPointsRepository:
+    """The alert points the VIIRS pipeline appends daily; custom areas are
+    counted from them. The table is in the same catalog as custom AOIs."""
+    return IcebergFireAlertPointsRepository(
+        get_custom_aoi_catalog, "alerts.viirs_fire_alerts"
+    )
+
+
 def create_analysis_service(
     analysis_repository: AnalysisRepository = Depends(get_analysis_repository),
+    alert_points: FireAlertPointsRepository = Depends(get_alert_points_repository),
+    aoi_geometry_repository: AoiGeometryRepository = Depends(
+        get_aoi_geometry_repository
+    ),
     version: str = Depends(get_latest_viirs_fire_alerts_version),
 ) -> AnalysisService:
     input_uris = build_input_uris(version)
@@ -107,7 +136,10 @@ def create_analysis_service(
             counts_table=DuckDbPrecalcQueryService(
                 table_uri=input_uris["admin_results_table_uri"]
             ),
+            alert_points=alert_points,
+            aoi_geometry_repository=aoi_geometry_repository,
             input_uris=input_uris,
+            otf_timeout_seconds=float(os.environ.get("OTF_TIMEOUT_SECONDS", "600")),
         ),
         event=ANALYTICS_NAME,
     )
@@ -126,7 +158,10 @@ def create_analysis_service(
                 "day and confidence. Detections of active fires, not burned area"
             ),
             "time_basis": "daily",
-            "coverage": "last 365 days, global, GADM admin levels 0-2",
+            "coverage": (
+                "last 365 days, global, GADM admin levels 0-2, saved and "
+                "drawn custom areas"
+            ),
         }
     },
 )
@@ -138,11 +173,7 @@ async def create(
     service: AnalysisService = Depends(create_analysis_service),
     version: str = Depends(get_latest_viirs_fire_alerts_version),
 ):
-    # A window reaching outside the data isn't an error: the counts stop at the
-    # data's first and latest dates, and the result's metadata states both.
-    # Rolling windows built from today's date (the agent's, say) can start a
-    # day before the data, depending on how they count days and when the
-    # pipeline last ran.
+    await reject_unsaved_custom_aois(data.aoi, get_custom_aoi_repository)
     data._version = version
     return await create_analysis(
         data=data,

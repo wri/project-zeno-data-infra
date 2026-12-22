@@ -80,8 +80,9 @@ The flows (`--flow`, default `dist_update`):
 | Flow | What it does |
 |---|---|
 | `integrated_alerts_update` | Integrated alerts zonal stats: builds the version's zarr, the admin and custom AOI results, and the alert points table. Runs automatically each week (around Sunday), triggered when gfw-datapump publishes a new integrated alerts version; with `--send-emails`, sends the week's subscription emails at the end. |
-| `subscription_emails` | Emails each dashboard subscriber the week's high and highest confidence integrated alerts in their dashboards' areas. Runs automatically every day in production; usually it has nothing new to send. |
-| `viirs_fire_alerts_update` | Appends new NOAA-20 VIIRS fire alerts to the `alerts.viirs_fire_alerts` Iceberg table, then counts the last year of alerts by admin area. Runs automatically every day. |
+| `integrated_alerts_emails` | Emails each dashboard subscriber the week's high and highest confidence integrated alerts in their dashboards' areas. Runs automatically every day in production; usually it has nothing new to send. |
+| `viirs_fire_alerts_update` | Appends new NOAA-20 VIIRS fire alerts to the `alerts.viirs_fire_alerts` Iceberg table, then counts the last year of alerts by admin area. Runs automatically every day; with `--send-emails`, sends the Fires subscription emails at the end. |
+| `viirs_fire_alerts_emails` | Emails each Fires (`viirs`) subscriber the high and nominal confidence VIIRS fire detections added in their dashboards' areas since the last Fires emails, through the last complete day. Run as part of `viirs_fire_alerts_update`; run by hand to send emails a failed run left unsent, or for dry runs and test sends. |
 | `tcl_update` | Tree cover loss and carbon flux zonal stats. Run by hand, yearly. |
 | `wur_update` | Creates new Data API versions of the WUR alert drivers datasets, after exporting GeoTIFFS from WUR raw GEE assets. Run by hand, about monthly. |
 | `land_ghg_inventory_update` | All land GHG inventory components. Run by hand, about yearly. |
@@ -102,8 +103,8 @@ flow). A flow not listed for an argument ignores it.
 | `--content-date` | `wur_update`# | `YYYY-MM-DD` date up to which the alert drivers have been calculated. |
 | `--aoi-source` | `aois_update` | Build only this AOI source; all sources if omitted. |
 | `--refresh-importance` | `aoi_name_index` | Download the external sources of AOI importance again instead of using their cached copies. |
-| `--send-emails` | `integrated_alerts_update`, `subscription_emails` | Actually send the subscription emails. Without it, `subscription_emails` only logs each email's data, and `integrated_alerts_update` doesn't email. |
-| `--test-recipient` | `subscription_emails` | Send every email to this address instead of the subscribers', and record nothing (so the real emails still go out later). Needs `--send-emails`. |
+| `--send-emails` | `integrated_alerts_update`, `integrated_alerts_emails`, `viirs_fire_alerts_update`, `viirs_fire_alerts_emails` | Actually send the subscription emails. Without it, `integrated_alerts_emails` and `viirs_fire_alerts_emails` only log each email's data, and `integrated_alerts_update` and `viirs_fire_alerts_update` don't email. |
+| `--test-recipient` | `integrated_alerts_emails`, `viirs_fire_alerts_emails` | Send every email to this address instead of the subscribers', and record nothing (so the real emails still go out later). Needs `--send-emails`. |
 | `--local` | `integrated_alerts_update`, `tcl_update`, all `land_ghg_inventory_*` flows, `dist_update` | Run the Dask compute on this machine instead of a Coiled cluster. (The other flows never use a cluster.) |
 | `--performance-report` | `integrated_alerts_update`, `tcl_update`, all `land_ghg_inventory_*` flows, `dist_update` | Write a Dask performance report HTML file to this path. Coiled runs only; ignored with `--local`. |
 
@@ -136,7 +137,7 @@ but only when run with `--send-emails`. In production both happen automatically
 (see Automatic Triggers below).
 
 ```bash
-python -m pipelines.run_updates --flow subscription_emails --send-emails
+python -m pipelines.run_updates --flow integrated_alerts_emails --send-emails
 ```
 
 ## Running Pipeline from Prefect Cloud UI
@@ -222,7 +223,7 @@ Likewise, when a new integrated alerts version is published, the
 `run-gnw-zonal-stats-on-intdist-update` automation runs `integrated_alerts_update`
 with `send_emails = true`, so the week's subscription emails go out when it
 finishes (usually late Sunday, Pacific time). In production, the
-`subscription_emails_daily` schedule also runs `subscription_emails` with
+`subscription_emails_daily` schedule also runs `integrated_alerts_emails` with
 `send_emails = true` every day at 6am Pacific, to send any emails a failed run
 left unsent; when there's no newly ready week, it sends nothing.
 
@@ -240,6 +241,26 @@ them as version `v<last complete day>` under
 `s3://lcl-analytics/zonal-statistics/viirs-fire-alerts/`. The newest day is left out
 because FIRMS publishes a day's satellite passes in pieces: until the next run, its
 counts are far too low and would look like a sudden drop.
+
+In production the daily schedule runs it with `send_emails = true`, so it ends by
+sending the Fires subscription emails (`viirs_fire_alerts_emails`): each subscriber gets one email
+listing the high and nominal confidence detections added to the table since the last
+emails, counted in each of their dashboards' areas, and no email if there are none.
+Like the admin counts, the emails stop at the last complete day (the day the latest
+admin counts version is named after), so an email normally covers the previous UTC
+day, and the newest, partial day's detections wait for the next run.
+GADM areas at levels 0-2 are counted from the admin counts the same run just wrote,
+the rest from the detection points within their geometries. The keys of the
+detections and the admin counts already emailed, any batch a failed run left unsent,
+and a marker per sent email live under
+`s3://lcl-analytics/zonal-statistics/viirs-fire-alerts/subscription-emails/`, so a
+late or failed run never sends the same detections twice or skips any (see
+`pipelines/viirs_fire_alerts/emails.py`). The first run with `send_emails` only
+records the recent detections as emailed. To see the emails without sending them:
+
+```bash
+python -m pipelines.run_updates --flow viirs_fire_alerts_emails
+```
 
 ### Requesting a FIRMS Archive
 

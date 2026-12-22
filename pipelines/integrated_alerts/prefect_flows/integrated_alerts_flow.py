@@ -17,11 +17,11 @@ from pipelines.integrated_alerts.prefect_flows.alert_points_table import (
 from pipelines.integrated_alerts.prefect_flows.gadm_integrated_alerts import (
     integrated_alerts_area,
 )
+from pipelines.integrated_alerts.prefect_flows.integrated_alerts_emails_flow import (
+    integrated_alerts_emails_flow,
+)
 from pipelines.integrated_alerts.prefect_flows.vector_integrated_alerts import (
     integrated_alerts_vector_zonal_stats,
-)
-from pipelines.subscription_emails.prefect_flows.subscription_emails_flow import (
-    subscription_emails_flow,
 )
 from pipelines.utils import write_version
 
@@ -133,7 +133,9 @@ def compute_integrated_alerts_zonal_stats(
     # production automation does). A failure is logged without failing the
     # release; the emails flow can be re-run by hand, and only sends unsent emails.
     if send_emails and is_latest and bbox is None:
-        emails_state = subscription_emails_flow(send_emails=True, return_state=True)
+        emails_state = integrated_alerts_emails_flow(
+            send_emails=True, return_state=True
+        )
         if emails_state.is_failed():
             logger.warning(f"Subscription emails failed: {emails_state.message}")
 

@@ -1,4 +1,4 @@
-"""Request model for VIIRS fire alert counts in admin areas (PZB-1633).
+"""Request model for VIIRS fire alert counts (PZB-1633, PZB-1634).
 
 Ordered for TDD: make each test pass, in order, with the smallest change.
 Names here (module, class, ANALYTICS_NAME) are a first guess; field names are a
@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.models.land_change.viirs_fire_alerts import (
     ANALYTICS_NAME,
-    ONLY_ADMIN_AREAS,
+    UNSUPPORTED_AREA_TYPE,
     ViirsFireAlertsAnalyticsIn,
 )
 
@@ -86,22 +86,43 @@ class TestViirsFireAlertsAnalyticsIn:
         with pytest.raises(ValidationError):
             make_request(aoi={"type": "admin", "ids": ["BRA.14.3.1"]})
 
-    # 6. AC: "Given a non-admin area ... 422 ... only admin areas are supported".
-    # FastAPI turns a ValidationError into the 422; the router test checks that.
+    # 6. Custom areas are counted on the fly, saved or drawn.
     @pytest.mark.parametrize(
         "aoi",
         [
-            {"type": "protected_area", "ids": ["555625448"]},
             {"type": "custom_aoi", "ids": ["0b6c1f8e-3d2a-4c55-9a8e-2f4d6b7c9e10"]},
+            {
+                "type": "feature_collection",
+                "feature_collection": {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "properties": {"id": "drawn-1"},
+                            "geometry": {
+                                "type": "Polygon",
+                                "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+                            },
+                        }
+                    ],
+                },
+            },
         ],
     )
-    def test_rejects_non_admin_areas(self, aoi):
-        with pytest.raises(ValidationError) as error:
-            make_request(aoi=aoi)
+    def test_accepts_saved_and_drawn_custom_areas(self, aoi):
+        analytics_in = make_request(aoi=aoi)
 
-        # One error naming the fix, not Pydantic's "Input should be 'admin'".
+        assert analytics_in.aoi.type == aoi["type"]
+
+    # 7. Other area types get a 422 naming the supported ones; FastAPI turns a
+    # ValidationError into the 422, and the router test checks that.
+    def test_rejects_unsupported_area_types(self):
+        with pytest.raises(ValidationError) as error:
+            make_request(aoi={"type": "protected_area", "ids": ["555625448"]})
+
+        # One error naming the fix, not Pydantic's union of every type's errors.
         assert [e["msg"] for e in error.value.errors()] == [
-            f"Value error, {ONLY_ADMIN_AREAS}"
+            f"Value error, {UNSUPPORTED_AREA_TYPE}"
         ]
 
     def test_rejects_a_bad_date(self):

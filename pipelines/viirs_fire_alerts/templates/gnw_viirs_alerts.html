@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<title>New fire detections</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; padding: 0; }
+  a { color: #0b4db3; }
+  @media (max-width: 620px) {
+    .container { width: 100% !important; }
+    .pad { padding-left: 20px !important; padding-right: 20px !important; }
+    .headline { font-size: 26px !important; line-height: 34px !important; }
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background-color:#f3f4f6;">
+<!-- Inbox preview text, hidden in the email itself. -->
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">{{total_detections}} high and nominal confidence {{if detection_count == 1}}detection{{else}}detections{{end}} detected {{detection_dates}}. Source: NASA FIRMS (VIIRS).</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;">
+<tr>
+<td align="center" style="padding:32px 12px;">
+<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background-color:#ffffff; font-family:'IBM Plex Sans', Helvetica, Arial, sans-serif; color:#111827;">
+
+  <!-- Accent bar -->
+  <tr><td style="height:5px; line-height:5px; font-size:0; background-color:#dcef6a;">&nbsp;</td></tr>
+
+  <!-- Header -->
+  <tr>
+  <td class="pad" style="padding:24px 40px; border-bottom:1px solid #e5e7eb;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td style="font-size:18px; line-height:24px;"><strong style="font-weight:600; color:#111827;">Global Nature Watch</strong> <span style="color:#6b7280;">Horizon</span></td>
+      <td align="right" style="font-family:'IBM Plex Mono', 'Courier New', monospace; font-size:12px; letter-spacing:1.5px; color:#6b7280;">DAILY FIRE DETECTIONS</td>
+    </tr>
+    </table>
+  </td>
+  </tr>
+
+  <!-- Summary -->
+  <tr>
+  <td class="pad" style="padding:36px 40px 0 40px;">
+    <p style="margin:0 0 16px 0; font-family:'IBM Plex Mono', 'Courier New', monospace; font-size:14px; letter-spacing:1px; text-transform:uppercase; color:#b91c1c;">New fire detections &middot; {{detection_dates}}</p>
+    <h1 class="headline" style="margin:0 0 20px 0; font-size:32px; line-height:40px; font-weight:600; color:#111827;">Your areas had <span style="color:#b91c1c;">{{total_detections}} new fire {{if detection_count == 1}}detection{{else}}detections{{end}}</span></h1>
+    <p style="margin:0 0 32px 0; font-size:16px; line-height:26px; color:#374151;">High and nominal confidence detections of active fires from NASA FIRMS (VIIRS), across {{dashboard_count}} {{if dashboard_count == 1}}dashboard{{else}}dashboards{{end}}. Detected {{detection_dates}} (UTC), and added since your last Fires email. A detection is a hotspot seen from space, not a burned area.</p>
+  </td>
+  </tr>
+
+  <!-- Dashboards table -->
+  <tr>
+  <td class="pad" style="padding:0 40px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:12px;">
+    <tr>
+      <td style="font-family:'IBM Plex Mono', 'Courier New', monospace; font-size:12px; letter-spacing:1px; color:#4b5563;">YOUR AREAS WITH NEW DETECTIONS</td>
+      <td align="right" style="font-size:13px; color:#4b5563;">Detections by confidence</td>
+    </tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb; border-radius:8px; border-collapse:separate; overflow:hidden;">
+    <tr style="background-color:#f3f4f6;">
+      <td style="padding:12px 14px; font-size:13px; font-weight:400; color:#4b5563; border-bottom:1px solid #e5e7eb; white-space:nowrap;">Dashboard</td>
+      <td align="right" style="padding:12px 6px; font-size:13px; font-weight:400; color:#4b5563; border-bottom:1px solid #e5e7eb; white-space:nowrap;">Total</td>
+      <td align="right" style="padding:12px 6px; font-size:13px; font-weight:400; color:#4b5563; border-bottom:1px solid #e5e7eb; white-space:nowrap;">High</td>
+      <td align="right" style="padding:12px 14px 12px 6px; font-size:13px; font-weight:400; color:#4b5563; border-bottom:1px solid #e5e7eb; white-space:nowrap;">Nominal</td>
+    </tr>
+    {{each dashboards}}
+    <tr>
+      <td style="padding:14px 6px 14px 14px; font-size:14px; line-height:20px; border-top:1px solid #e5e7eb;"><div title="{{loop_var.name}}" style="max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{if loop_var.url}}<a href="{{{loop_var.url}}}" style="color:#0b4db3; text-decoration:underline;">{{loop_var.name}}</a>{{else}}<span style="color:#111827;">{{loop_var.name}}</span>{{end}}</div></td>
+      <td align="right" style="padding:14px 6px; font-size:14px; font-weight:600; color:#111827; border-top:1px solid #e5e7eb; white-space:nowrap;">{{loop_var.total}}</td>
+      <td align="right" style="padding:14px 6px; font-size:14px; color:#374151; border-top:1px solid #e5e7eb; white-space:nowrap;">{{loop_var.high}}</td>
+      <td align="right" style="padding:14px 14px 14px 6px; font-size:14px; color:#374151; border-top:1px solid #e5e7eb; white-space:nowrap;">{{loop_var.nominal}}</td>
+    </tr>
+    {{end}}
+    {{if more_dashboard_count > 0}}
+    <tr>
+      <td colspan="4" style="padding:12px 14px; font-size:14px; color:#4b5563; border-top:1px solid #e5e7eb; background-color:#f9fafb;">And {{more_dashboard_count}} more {{if more_dashboard_count == 1}}dashboard{{else}}dashboards{{end}} with new detections</td>
+    </tr>
+    {{end}}
+    </table>
+
+    <!-- Buttons, only once their links are in the substitution data -->
+    {{if dashboards_url or download_url}}
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+    <tr>
+      {{if dashboards_url}}<td style="padding-right:12px;"><a href="{{{dashboards_url}}}" style="display:inline-block; padding:12px 22px; background-color:#0b4db3; border-radius:4px; color:#ffffff; font-size:16px; font-weight:600; text-decoration:none;">Go to my dashboards</a></td>{{end}}
+      {{if download_url}}<td><a href="{{{download_url}}}" style="display:inline-block; padding:11px 20px; border:1px solid #0b4db3; border-radius:4px; color:#0b4db3; font-size:15px; font-weight:600; text-decoration:none;">Download full data (CSV)</a></td>{{end}}
+    </tr>
+    </table>
+    {{end}}
+
+    <p style="margin:18px 0 36px 0; font-size:14px; line-height:20px; color:#4b5563;">{{if download_url}}The CSV has the table above: detections per area, by confidence.{{end}}</p>
+  </td>
+  </tr>
+
+  <!-- Footer -->
+  <tr>
+  <td class="pad" style="padding:36px 40px 40px 40px; border-top:1px solid #e5e7eb;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6; border-radius:8px;">
+    <tr>
+      <td style="padding:18px 20px; font-size:15px; line-height:22px; color:#374151;">&#9432;&nbsp; Also getting fire alerts for the same area from Global Forest Watch (myGFW)? You may get a separate GFW email about the same detections.</td>
+    </tr>
+    </table>
+    <p style="margin:24px 0 0 0; font-size:15px; color:#4b5563;"><a href="{{{manage_url}}}" style="color:#0b4db3; text-decoration:underline;">Manage alert emails</a></p>
+    <p style="margin:24px 0 0 0; font-size:12px; line-height:18px; color:#4b5563;">You're getting this because you turned on Fires emails for one or more dashboards. Sent once a day, only when there are new detections.</p>
+    <p style="margin:20px 0 0 0; font-size:12px; color:#4b5563;">Global Nature Watch is an initiative of World Resources Institute</p>
+  </td>
+  </tr>
+
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>

@@ -18,12 +18,17 @@ from pipelines.aois.sources import aoi_sources
 from pipelines.carbon_flux.prefect_flows import carbon_flow
 from pipelines.disturbance.prefect_flows import dist_flow
 from pipelines.grasslands.prefect_flows import grasslands_flow
-from pipelines.integrated_alerts.prefect_flows import integrated_alerts_flow
+from pipelines.integrated_alerts.prefect_flows import (
+    integrated_alerts_emails_flow,
+    integrated_alerts_flow,
+)
 from pipelines.land_ghg_inventory.prefect_flows import land_ghg_inventory_flow
 from pipelines.natural_lands.prefect_flows import nl_flow as nl_prefect_flow
-from pipelines.subscription_emails.prefect_flows import subscription_emails_flow
 from pipelines.tree_cover_loss.prefect_flows import tcl_flow
-from pipelines.viirs_fire_alerts.prefect_flows import viirs_fire_alerts_flow
+from pipelines.viirs_fire_alerts.prefect_flows import (
+    viirs_emails_flow,
+    viirs_fire_alerts_flow,
+)
 from pipelines.wur_alert_drivers.prefect_flows import wur_flow
 
 logging.getLogger("distributed.client").setLevel(logging.ERROR)
@@ -161,7 +166,7 @@ def run_wur_update(
     )
 
 
-def run_subscription_emails(
+def run_integrated_alerts_emails(
     version=None,
     overwrite=False,
     is_latest=False,
@@ -170,27 +175,42 @@ def run_subscription_emails(
 ) -> list[str]:
     # version, overwrite and is_latest aren't used: the emails are always for the
     # latest integrated alerts version, and re-running only sends unsent emails.
-    count = subscription_emails_flow.subscription_emails_flow(
+    count = integrated_alerts_emails_flow.integrated_alerts_emails_flow(
         send_emails=send_emails, test_recipient=test_recipient
     )
     return [f"{count} subscription emails"]
 
 
 def run_viirs_fire_alerts_update(
-    version=None, overwrite=False, is_latest=False
+    version=None, overwrite=False, is_latest=False, send_emails=False
 ) -> list[str]:
     # version and is_latest aren't used: each run appends NOAA-20 VIIRS alerts
     # from the newest stored day on that aren't already stored, then counts the
     # year of alerts ending on the last complete day (the day before the newest
-    # alert date) by admin area as version v<that day> and marks it latest.
+    # alert date) by admin area as version v<that day> and marks it latest,
+    # and sends the Fires subscription emails.
     # overwrite recomputes the counts even if that version exists.
     count, counts_uri = viirs_fire_alerts_flow.viirs_fire_alerts_flow(
-        source="VIIRS_NOAA20_NRT",
-        catalog_name="aois",
-        table_name="alerts.viirs_fire_alerts",
         overwrite_admin_counts=overwrite,
+        send_emails=send_emails,
     )
     return [f"{count} new VIIRS fire alerts", f"admin counts: {counts_uri}"]
+
+
+def run_viirs_fire_alerts_emails(
+    version=None,
+    overwrite=False,
+    is_latest=False,
+    send_emails=False,
+    test_recipient=None,
+) -> list[str]:
+    # version, overwrite and is_latest aren't used: the emails are always of the
+    # detections appended since the last emails.
+    count = viirs_emails_flow.viirs_emails_flow(
+        send_emails=send_emails,
+        test_recipient=test_recipient,
+    )
+    return [f"{count} Fires emails"]
 
 
 def _parse_bbox(bbox):
@@ -222,9 +242,12 @@ class UpdateFlow(str, Enum):
     WUR_UPDATE = "wur_update"
     # Run as a subflow at the end of integrated_alerts_update with send_emails; run
     # by hand (with --send-emails) to send emails left unsent after a failure
-    SUBSCRIPTION_EMAILS = "subscription_emails"
-    # Run automatically every day
+    INTEGRATED_ALERTS_EMAILS = "integrated_alerts_emails"
+    # Run automatically every day (with send_emails, so it sends the Fires emails)
     VIIRS_FIRE_ALERTS_UPDATE = "viirs_fire_alerts_update"
+    # Run as a subflow at the end of viirs_fire_alerts_update with send_emails; run
+    # by hand (with --send-emails) to send emails left unsent after a failure
+    VIIRS_FIRE_ALERTS_EMAILS = "viirs_fire_alerts_emails"
 
 
 update_flows = {
@@ -239,8 +262,9 @@ update_flows = {
     UpdateFlow.AOIS_UPDATE: run_aois_update,
     UpdateFlow.AOI_NAME_INDEX: run_aoi_name_index_update,
     UpdateFlow.WUR_UPDATE: run_wur_update,
-    UpdateFlow.SUBSCRIPTION_EMAILS: run_subscription_emails,
+    UpdateFlow.INTEGRATED_ALERTS_EMAILS: run_integrated_alerts_emails,
     UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE: run_viirs_fire_alerts_update,
+    UpdateFlow.VIIRS_FIRE_ALERTS_EMAILS: run_viirs_fire_alerts_emails,
 }
 
 # flows that produce versioned outputs and therefore require an explicit version
@@ -259,8 +283,9 @@ CLUSTERLESS_FLOWS = (
     UpdateFlow.AOIS_UPDATE,
     UpdateFlow.AOI_NAME_INDEX,
     UpdateFlow.WUR_UPDATE,
-    UpdateFlow.SUBSCRIPTION_EMAILS,
+    UpdateFlow.INTEGRATED_ALERTS_EMAILS,
     UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE,
+    UpdateFlow.VIIRS_FIRE_ALERTS_EMAILS,
 )
 
 # flow_name values that route into run_land_ghg_inventory_update
@@ -313,10 +338,13 @@ def _is_iso_date(value) -> bool:
         "all necessary updates for TCL."
         "-'wur_update' will create a new Data API version of the WUR alert drivers "
         "dataset (needs version and content_date)."
-        "-'subscription_emails' will email subscribers the past week's integrated "
+        "-'integrated_alerts_emails' will email subscribers the past week's integrated "
         "alerts in their dashboards' areas."
         "-'viirs_fire_alerts_update' will append new VIIRS fire alerts to the "
-        "alerts Iceberg table, then count the last year of alerts by admin area."
+        "alerts Iceberg table, then count the last year of alerts by admin area "
+        "and, with send_emails, send the Fires subscription emails."
+        "-'viirs_fire_alerts_emails' will email Fires subscribers the new VIIRS fire "
+        "detections in their dashboards' areas."
     ),
 )
 def run_updates(
@@ -385,9 +413,14 @@ def run_updates(
             kwargs["send_emails"] = send_emails
         elif flow_name == UpdateFlow.WUR_UPDATE:
             kwargs["content_date"] = content_date
-        elif flow_name == UpdateFlow.SUBSCRIPTION_EMAILS:
+        elif flow_name in (
+            UpdateFlow.INTEGRATED_ALERTS_EMAILS,
+            UpdateFlow.VIIRS_FIRE_ALERTS_EMAILS,
+        ):
             kwargs["send_emails"] = send_emails
             kwargs["test_recipient"] = test_recipient or None
+        elif flow_name == UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE:
+            kwargs["send_emails"] = send_emails
         with report:
             result_uris = flow_fn(**kwargs)
 
@@ -412,7 +445,10 @@ def run_updates(
 @click.option(
     "--version",
     default=None,
-    help="Dataset version (required for tcl_update, wur_update, and land_ghg_inventory flows).",
+    help=(
+        "Dataset version (required for tcl_update, wur_update, and "
+        "land_ghg_inventory flows)."
+    ),
 )
 @click.option("--overwrite", is_flag=True, help="Overwrite existing outputs.")
 @click.option("--is-latest", is_flag=True, help="Mark this version as latest.")
@@ -451,8 +487,10 @@ def run_updates(
     "--send-emails",
     is_flag=True,
     help=(
-        "Actually send the subscription emails (integrated_alerts_update and "
-        "subscription_emails only); without it, subscription_emails only logs them."
+        "Actually send the subscription emails (integrated_alerts_update, "
+        "integrated_alerts_emails, viirs_fire_alerts_update and "
+        "viirs_fire_alerts_emails only); without it, integrated_alerts_emails and "
+        "viirs_fire_alerts_emails only log them."
     ),
 )
 @click.option(
@@ -460,7 +498,7 @@ def run_updates(
     default=None,
     help=(
         "Send every email to this address instead of the subscriber's "
-        "(subscription_emails only)."
+        "(integrated_alerts_emails and viirs_fire_alerts_emails only)."
     ),
 )
 @click.option(
