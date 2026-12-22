@@ -12,6 +12,7 @@ from app.domain.repositories.aoi_geometry_repository import (
     AoiGeometryRepository,
     AoiNotFoundError,
 )
+from app.models.common.areas_of_interest import AreaOfInterest
 
 
 class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
@@ -32,12 +33,12 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         self.timeout_seconds = timeout_seconds
         self.name_columns = name_columns
 
-    async def load(self, aoi):
+    async def load(self, aoi: AreaOfInterest):
         return await asyncio.wait_for(
             asyncio.to_thread(self._read, aoi.ids), timeout=self.timeout_seconds
         )
 
-    async def names(self, aoi) -> List[Optional[str]]:
+    async def names(self, aoi: AreaOfInterest) -> List[Optional[str]]:
         if not self.name_columns:
             return await super().names(aoi)
         return await asyncio.wait_for(
@@ -52,7 +53,7 @@ class GeoParquetAoiGeometryRepository(AoiGeometryRepository):
         }
         return [by_id.get(aoi_id) for aoi_id in aoi_ids]
 
-    async def bounds(self, aoi):
+    async def bounds(self, aoi: AreaOfInterest):
         return await asyncio.wait_for(
             asyncio.to_thread(self.read_bounds, aoi.ids), timeout=self.timeout_seconds
         )
