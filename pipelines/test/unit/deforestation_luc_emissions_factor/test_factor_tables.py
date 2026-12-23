@@ -1,7 +1,9 @@
 import pandas as pd
 import pytest
 
-from pipelines.sluc_emission_factors.factor_tables import reshape_factor_table
+from pipelines.deforestation_luc_emissions_factor.factor_tables import (
+    reshape_factor_table,
+)
 
 REPORTING_YEARS = [2020, 2021]
 

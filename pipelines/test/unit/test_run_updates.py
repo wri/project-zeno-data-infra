@@ -1,4 +1,5 @@
 import pytest
+
 from pipelines import run_updates
 from pipelines.globals import gadm_country_code_count
 from pipelines.prefect_flows.common_stages import numeric_to_alpha3
@@ -66,6 +67,24 @@ def test_wur_update_requires_valid_content_date(content_date):
 def test_wur_update_accepts_iso_content_date():
     _validate_flow_args(
         UpdateFlow.WUR_UPDATE, version="v20261018", content_date="2026-09-30"
+    )
+
+
+@pytest.mark.parametrize("gcsc_commit", [None, "4146ada0"])
+def test_deforestation_luc_update_requires_a_full_gcsc_commit(gcsc_commit):
+    with pytest.raises(ValueError, match="gcsc_commit"):
+        _validate_flow_args(
+            UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE,
+            version="v20261204",
+            gcsc_commit=gcsc_commit,
+        )
+
+
+def test_deforestation_luc_update_accepts_a_full_gcsc_commit():
+    _validate_flow_args(
+        UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE,
+        version="v20261204",
+        gcsc_commit="4146ada05c1ba75906066f275e6e6d3e309b95cc",
     )
 
 
