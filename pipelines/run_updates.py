@@ -16,6 +16,9 @@ from pipelines.aois.prefect_flows import aois_flow
 from pipelines.aois.prefect_flows.aoi_name_index_flow import aoi_name_index_flow
 from pipelines.aois.sources import aoi_sources
 from pipelines.carbon_flux.prefect_flows import carbon_flow
+from pipelines.deforestation_luc_emissions_factor.prefect_flows import (
+    deforestation_luc_emissions_factor_flow,
+)
 from pipelines.disturbance.prefect_flows import dist_flow
 from pipelines.grasslands.prefect_flows import grasslands_flow
 from pipelines.integrated_alerts.prefect_flows import (
@@ -166,6 +169,17 @@ def run_wur_update(
     )
 
 
+def run_deforestation_luc_emissions_factor_update(
+    version, gcsc_commit, overwrite=False, is_latest=False
+) -> list[str]:
+    # is_latest isn't used: the API reads a fixed versioned path, changed by hand.
+    return [
+        deforestation_luc_emissions_factor_flow.deforestation_luc_emissions_factor_flow(
+            gcsc_commit=gcsc_commit, version=version, overwrite=overwrite
+        )
+    ]
+
+
 def run_integrated_alerts_emails(
     version=None,
     overwrite=False,
@@ -248,6 +262,10 @@ class UpdateFlow(str, Enum):
     # Run as a subflow at the end of viirs_fire_alerts_update with send_emails; run
     # by hand (with --send-emails) to send emails left unsent after a failure
     VIIRS_FIRE_ALERTS_EMAILS = "viirs_fire_alerts_emails"
+    # Run by hand when GCSC publishes new sLUC emission factors, about yearly
+    DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE = (
+        "deforestation_luc_emissions_factor_update"
+    )
 
 
 update_flows = {
@@ -265,6 +283,9 @@ update_flows = {
     UpdateFlow.INTEGRATED_ALERTS_EMAILS: run_integrated_alerts_emails,
     UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE: run_viirs_fire_alerts_update,
     UpdateFlow.VIIRS_FIRE_ALERTS_EMAILS: run_viirs_fire_alerts_emails,
+    UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE: (
+        run_deforestation_luc_emissions_factor_update
+    ),
 }
 
 # flows that produce versioned outputs and therefore require an explicit version
@@ -276,6 +297,7 @@ VERSION_REQUIRED_FLOWS = (
     UpdateFlow.LAND_GHG_INVENTORY_MINERAL_SOIL_UPDATE,
     UpdateFlow.LAND_GHG_INVENTORY_ORGANIC_SOIL_UPDATE,
     UpdateFlow.WUR_UPDATE,
+    UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE,
 )
 
 # flows that don't use Dask, so run on the flow's own machine
@@ -286,6 +308,7 @@ CLUSTERLESS_FLOWS = (
     UpdateFlow.INTEGRATED_ALERTS_EMAILS,
     UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE,
     UpdateFlow.VIIRS_FIRE_ALERTS_EMAILS,
+    UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE,
 )
 
 # flow_name values that route into run_land_ghg_inventory_update
@@ -302,15 +325,26 @@ def needs_cluster(flow_name: "UpdateFlow", local: bool) -> bool:
     return not local and flow_name not in CLUSTERLESS_FLOWS
 
 
-def _validate_flow_args(flow_name: "UpdateFlow", version, content_date=None) -> None:
-    """Raise if the selected flow needs a version and none was given, or needs a
-    content_date (YYYY-MM-DD) and none or an invalid one was given."""
+def _validate_flow_args(
+    flow_name: "UpdateFlow", version, content_date=None, gcsc_commit=None
+) -> None:
+    """Raise if the selected flow needs a version and none was given, needs a
+    content_date (YYYY-MM-DD) and none or an invalid one was given, or needs a
+    full GCSC commit id and none or a short one was given."""
     if flow_name in VERSION_REQUIRED_FLOWS and version is None:
         raise ValueError(f"version is required when flow is {flow_name}")
     if flow_name == UpdateFlow.WUR_UPDATE and not _is_iso_date(content_date):
         raise ValueError(
             f"content_date must be a YYYY-MM-DD date when flow is {flow_name}, "
             f"got {content_date!r}"
+        )
+    if (
+        flow_name == UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE
+        and not re.fullmatch(r"[0-9a-f]{40}", str(gcsc_commit))
+    ):
+        raise ValueError(
+            f"gcsc_commit must be a full 40-character commit id when flow is "
+            f"{flow_name}, got {gcsc_commit!r}"
         )
 
 
@@ -345,6 +379,9 @@ def _is_iso_date(value) -> bool:
         "and, with send_emails, send the Fires subscription emails."
         "-'viirs_fire_alerts_emails' will email Fires subscribers the new VIIRS fire "
         "detections in their dashboards' areas."
+        "-'deforestation_luc_emissions_factor_update' will build the admin sLUC "
+        "emission factor parquet from github.com/wri/GCSC (needs version and "
+        "gcsc_commit)."
     ),
 )
 def run_updates(
@@ -360,6 +397,7 @@ def run_updates(
     refresh_importance=False,
     send_emails=False,
     test_recipient=None,
+    gcsc_commit=None,
 ) -> list[str]:
     logger = get_run_logger()
     dask_client = None
@@ -389,7 +427,7 @@ def run_updates(
                 f"Accepted values: {accepted}"
             )
 
-        _validate_flow_args(flow_name, version, content_date)
+        _validate_flow_args(flow_name, version, content_date, gcsc_commit)
 
         # a Dask performance report needs the distributed scheduler, so it only
         # applies to Coiled runs (there is no client under local=True)
@@ -421,6 +459,8 @@ def run_updates(
             kwargs["test_recipient"] = test_recipient or None
         elif flow_name == UpdateFlow.VIIRS_FIRE_ALERTS_UPDATE:
             kwargs["send_emails"] = send_emails
+        elif flow_name == UpdateFlow.DEFORESTATION_LUC_EMISSIONS_FACTOR_UPDATE:
+            kwargs["gcsc_commit"] = gcsc_commit
         with report:
             result_uris = flow_fn(**kwargs)
 
@@ -446,8 +486,8 @@ def run_updates(
     "--version",
     default=None,
     help=(
-        "Dataset version (required for tcl_update, wur_update, and "
-        "land_ghg_inventory flows)."
+        "Dataset version (required for tcl_update, wur_update, "
+        "deforestation_luc_emissions_factor_update and land_ghg_inventory flows)."
     ),
 )
 @click.option("--overwrite", is_flag=True, help="Overwrite existing outputs.")
@@ -481,6 +521,14 @@ def run_updates(
     help=(
         "YYYY-MM-DD date up to which the data has been calculated (required for "
         "wur_update)."
+    ),
+)
+@click.option(
+    "--gcsc-commit",
+    default=None,
+    help=(
+        "Full github.com/wri/GCSC commit id to build the sLUC emission factors "
+        "from (required for deforestation_luc_emissions_factor_update)."
     ),
 )
 @click.option(
@@ -522,6 +570,7 @@ def cli(
     aoi_source,
     refresh_importance,
     content_date,
+    gcsc_commit,
     send_emails,
     test_recipient,
     local,
@@ -540,6 +589,7 @@ def cli(
         refresh_importance=refresh_importance,
         send_emails=send_emails,
         test_recipient=test_recipient,
+        gcsc_commit=gcsc_commit,
     )
 
 
