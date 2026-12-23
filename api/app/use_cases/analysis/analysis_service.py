@@ -118,8 +118,9 @@ class AnalysisService:
                 }
             )
             await self._store_failure(
+                error_code=AnalysisErrorCode.timed_out,
                 error_message="Analysis timed out. Try a smaller AOI or a shorter "
-                "date range."
+                "date range.",
             )
         except Exception as e:
             logging.error(
@@ -167,6 +168,12 @@ class AnalysisService:
         analysis: Analysis = await self.analysis_repository.load_analysis(
             self.analytics_resource_id
         )
+        if analysis.status == AnalysisStatus.failed and analysis.error_code is None:
+            # A failure with a code is kept: an area stays too small, and a request
+            # that timed out would likely use as much compute to time out again.
+            # Any other, such as a crash or a failure stored before there were
+            # codes, is run again.
+            analysis = Analysis(metadata=None, result=None, status=None)
 
         self.analytics_resource = AnalyticsOut(
             metadata=analysis.metadata or data.model_dump(),

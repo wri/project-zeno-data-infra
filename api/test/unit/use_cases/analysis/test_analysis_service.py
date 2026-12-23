@@ -184,7 +184,7 @@ class TestTreeCoverLossServiceCollaborators:
         mock_analyzer.analyze.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_happy_path_flow_with_failed_status_does_not_do_analysis(
+    async def test_happy_path_flow_with_coded_failure_does_not_do_analysis(
         self,
         stub_analysis_in,
         mock_analysis_repository,
@@ -198,6 +198,7 @@ class TestTreeCoverLossServiceCollaborators:
                 result=None,
                 metadata=stub_analysis_in.model_dump(),
                 status=AnalysisStatus.failed,
+                error_code=AnalysisErrorCode.area_too_small,
             )
         ]
 
@@ -312,7 +313,7 @@ class TestTreeCoverLossServiceCollaborators:
         )
 
     @pytest.mark.asyncio
-    async def test_timeout_error_stores_timeout_message(
+    async def test_timeout_error_stores_code_and_message(
         self,
         stub_analysis_in,
         mock_analysis_repository,
@@ -346,8 +347,46 @@ class TestTreeCoverLossServiceCollaborators:
         stored = mock_analysis_repository.store_analysis.call_args.args[1]
         assert stored.status == AnalysisStatus.failed
         assert stored.result is None
-        assert stored.error_code is None
+        assert stored.error_code == AnalysisErrorCode.timed_out
         assert "timed out" in stored.error_message.lower()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error_code, runs",
+        [
+            (None, 1),
+            (AnalysisErrorCode.area_too_small, 0),
+            (AnalysisErrorCode.timed_out, 0),
+        ],
+    )
+    async def test_only_a_failure_without_a_code_is_run_again(
+        self,
+        stub_analysis_in,
+        mock_analysis_repository,
+        mock_analyzer,
+        error_code,
+        runs,
+    ):
+        mock_analysis_repository.load_analysis.side_effect = [
+            Analysis(
+                result=None,
+                metadata=stub_analysis_in.model_dump(),
+                status=AnalysisStatus.failed,
+                error_code=error_code,
+            )
+        ]
+        analysis_service = AnalysisService(
+            analysis_repository=mock_analysis_repository,
+            analyzer=mock_analyzer,
+            event="test_endpoint_name",
+        )
+
+        await analysis_service.set_resource_from(stub_analysis_in)
+        expected = AnalysisStatus.pending if runs else AnalysisStatus.failed
+        assert analysis_service.get_status() == expected
+        await analysis_service.do()
+
+        assert mock_analyzer.analyze.call_count == runs
 
 
 def _make_analyzer(thumbprint: uuid.UUID) -> MagicMock:

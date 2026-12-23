@@ -22,6 +22,7 @@ class AnalysisErrorCode(str, Enum):
     with a code may be reworded, but the code may not."""
 
     area_too_small = "area_too_small"
+    timed_out = "timed_out"
 
 
 class AnalyticsIn(StrictBaseModel):
