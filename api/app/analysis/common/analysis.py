@@ -25,9 +25,15 @@ LAND_FILTER_CLASSES = {
 
 
 class FeatureTooSmallError(Exception):
-    """Raised when an AOI is too small to contain any pixel centroids."""
+    """Raised when an AOI is too small to contain any pixel centroids. The
+    message is shown to users, who may not know what an AOI is."""
 
-    pass
+    def __init__(
+        self,
+        message: str = "Geometry specified is too small to be analyzed. "
+        "Please choose a larger geometry.",
+    ):
+        super().__init__(message)
 
 
 async def get_geojson(aoi, aoi_geometry_repository: AoiGeometryRepository | None):
@@ -60,7 +66,7 @@ def clip_zarr_to_geojson(xarr: xr.Dataset, geojson):
     try:
         clipped = sliced.rio.clip([geojson])
     except NoDataInBounds:
-        raise FeatureTooSmallError("AOI is too small. Please select a larger AOI ")
+        raise FeatureTooSmallError()
     return clipped
 
 

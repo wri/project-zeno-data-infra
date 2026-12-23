@@ -208,9 +208,7 @@ class ZarrDatasetRepository:
                 # centres. That is a permanent property of the AOI, so report
                 # it as such (as clip_zarr_to_geojson does) instead of letting
                 # it surface as an unexpected processing failure.
-                raise FeatureTooSmallError(
-                    "AOI is too small. Please select a larger AOI"
-                )
+                raise FeatureTooSmallError()
             return clipped
 
         res_x = float(abs(x_coords[1] - x_coords[0]))

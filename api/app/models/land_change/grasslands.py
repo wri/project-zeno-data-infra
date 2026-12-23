@@ -2,7 +2,7 @@ from typing import Annotated, Optional, Union
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from ..common.analysis import AnalysisStatus, AnalyticsIn
+from ..common.analysis import AnalysisErrorCode, AnalysisStatus, AnalyticsIn
 from ..common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
@@ -71,6 +71,7 @@ class GrasslandsAnalytics(StrictBaseModel):
     metadata: Optional[dict] = None
     message: Optional[str] = None
     status: Optional[AnalysisStatus] = None
+    error_code: Optional[AnalysisErrorCode] = None
 
     model_config = {
         "from_attributes": True,

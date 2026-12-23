@@ -7,7 +7,7 @@ from typing import Tuple
 from app.analysis.common.analysis import EnumEncoder
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
-from app.models.common.analysis import AnalysisStatus
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus
 
 PAYLOAD_STORE_DIR = Path("/tmp")
 PAYLOAD_STORE_DIR.mkdir(parents=True, exist_ok=True)
@@ -37,10 +37,16 @@ class FileSystemAnalysisRepository(AnalysisRepository):
         if status_data.exists():
             status = json.loads(status_data.read_text())
 
+        error_data = analytics_metadata.parent / "error.json"
+        error = json.loads(error_data.read_text()) if error_data.exists() else {}
+        error_code = error.get("code")
+
         return Analysis(
             result=data,
             metadata=metadata,
             status=status,
+            error_code=AnalysisErrorCode(error_code) if error_code else None,
+            error_message=error.get("message"),
         )
 
     async def store_analysis(self, resource_id: uuid.UUID, analytics: Analysis):
@@ -58,6 +64,16 @@ class FileSystemAnalysisRepository(AnalysisRepository):
 
         if analytics.status is not None:
             status_data.write_text(json.dumps(analytics.status))
+
+        error_data = analytics_metadata.parent / "error.json"
+        if analytics.error_code or analytics.error_message:
+            error_data.write_text(
+                json.dumps(
+                    {"code": analytics.error_code, "message": analytics.error_message}
+                )
+            )
+        else:
+            error_data.unlink(missing_ok=True)
 
     async def _get_data_files(
         self,

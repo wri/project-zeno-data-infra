@@ -2,7 +2,7 @@ from typing import Annotated, ClassVar, List, Literal, Optional, Union
 
 from pydantic import Field, PrivateAttr
 
-from ..common.analysis import DATE_REGEX, AnalysisStatus, AnalyticsIn
+from ..common.analysis import DATE_REGEX, AnalysisErrorCode, AnalysisStatus, AnalyticsIn
 from ..common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
@@ -71,6 +71,7 @@ class DistAlertsAnalytics(StrictBaseModel):
     metadata: Optional[dict] = None
     message: Optional[str] = None
     status: Optional[AnalysisStatus] = None
+    error_code: Optional[AnalysisErrorCode] = None
 
     model_config = {
         "from_attributes": True,

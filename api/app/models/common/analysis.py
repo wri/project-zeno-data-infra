@@ -17,6 +17,13 @@ class AnalysisStatus(str, Enum):
     failed = "failed"
 
 
+class AnalysisErrorCode(str, Enum):
+    """Why an analysis failed, for clients to branch on. The message that comes
+    with a code may be reworded, but the code may not."""
+
+    area_too_small = "area_too_small"
+
+
 class AnalyticsIn(StrictBaseModel):
     def __init__(self, **kwargs):
         # Remove private attributes if in serialized data
@@ -73,6 +80,7 @@ class AnalyticsOut(StrictBaseModel):
     metadata: Optional[dict] = None
     message: Optional[str] = None
     status: Optional[AnalysisStatus] = None
+    error_code: Optional[AnalysisErrorCode] = None
 
     model_config = {
         "from_attributes": True,

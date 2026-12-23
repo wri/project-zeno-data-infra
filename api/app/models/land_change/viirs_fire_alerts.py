@@ -3,7 +3,7 @@ from typing import Annotated, ClassVar, List, Literal, Optional, Union, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from app.models.common.analysis import AnalysisStatus, AnalyticsIn
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     CustomAreaOfInterest,
@@ -128,6 +128,7 @@ class ViirsFireAlertsAnalytics(StrictBaseModel):
     message: Optional[str] = None
     # None while the analysis is stored but not yet started.
     status: Optional[AnalysisStatus] = None
+    error_code: Optional[AnalysisErrorCode] = None
 
     model_config = {
         "from_attributes": True,

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 
 from app.domain.models.analysis import Analysis
-from app.models.common.analysis import AnalysisStatus
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus
 from app.models.common.areas_of_interest import AdminAreaOfInterest
 from app.models.land_change.tree_cover_loss import TreeCoverLossAnalyticsIn
 from app.routers.common_analytics import get_analysis
@@ -111,7 +111,7 @@ class TestGetAnalysisPrivateFieldFiltering:
     async def test_filtering_applies_for_failed_status(self):
         repo = _make_repository(
             Analysis(
-                result={"error": "something went wrong"},
+                result=None,
                 metadata=_STORED_METADATA,
                 status=AnalysisStatus.failed,
             )
@@ -160,17 +160,21 @@ class TestGetAnalysisStatusBehaviour:
         assert response.headers.get("Retry-After") == "1"
 
     @pytest.mark.asyncio
-    async def test_failed_status_with_error_result_uses_error_as_message(self):
-        error_msg = "AOI is too small."
+    async def test_failed_status_returns_the_stored_error(self):
+        error_msg = "Geometry is too small."
         repo = _make_repository(
             Analysis(
-                result={"error": error_msg},
+                result=None,
                 metadata=_STORED_METADATA,
                 status=AnalysisStatus.failed,
+                error_code=AnalysisErrorCode.area_too_small,
+                error_message=error_msg,
             )
         )
         result = await get_analysis(RESOURCE_ID, repo, _make_response())
         assert result.message == error_msg
+        assert result.error_code == AnalysisErrorCode.area_too_small
+        assert result.result is None
 
     @pytest.mark.asyncio
     async def test_missing_metadata_raises_404(self):

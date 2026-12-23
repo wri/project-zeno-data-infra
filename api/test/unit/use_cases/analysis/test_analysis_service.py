@@ -7,7 +7,7 @@ from app.analysis.common.analysis import FeatureTooSmallError
 from app.domain.analyzers.analyzer import Analyzer
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
-from app.models.common.analysis import AnalysisStatus, AnalyticsIn
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
     ProtectedAreaOfInterest,
@@ -222,7 +222,7 @@ class TestTreeCoverLossServiceCollaborators:
         mock_analyzer.analyze.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_analysis_exception_sets_status_to_failed_and_stores_error(
+    async def test_analysis_exception_sets_status_to_failed_and_keeps_reason_internal(
         self,
         stub_analysis_in,
         mock_analysis_repository,
@@ -259,14 +259,14 @@ class TestTreeCoverLossServiceCollaborators:
             expected_tp,
             Analysis(
                 metadata=stub_analysis_in.model_dump(),
-                result={"error": "Test exception"},
+                result=None,
                 status=AnalysisStatus.failed,
             ),
         )
         assert analysis_service.get_status() == AnalysisStatus.failed
 
     @pytest.mark.asyncio
-    async def test_feature_too_small_error_stores_error_in_result(
+    async def test_feature_too_small_error_stores_code_and_message(
         self,
         stub_analysis_in,
         mock_analysis_repository,
@@ -304,13 +304,15 @@ class TestTreeCoverLossServiceCollaborators:
             expected_tp,
             Analysis(
                 metadata=stub_analysis_in.model_dump(),
-                result={"error": error_message},
+                result=None,
                 status=AnalysisStatus.failed,
+                error_code=AnalysisErrorCode.area_too_small,
+                error_message=error_message,
             ),
         )
 
     @pytest.mark.asyncio
-    async def test_timeout_error_stores_timeout_message_in_result(
+    async def test_timeout_error_stores_timeout_message(
         self,
         stub_analysis_in,
         mock_analysis_repository,
@@ -343,8 +345,9 @@ class TestTreeCoverLossServiceCollaborators:
         assert analysis_service.get_status() == AnalysisStatus.failed
         stored = mock_analysis_repository.store_analysis.call_args.args[1]
         assert stored.status == AnalysisStatus.failed
-        assert "error" in stored.result
-        assert "timed out" in stored.result["error"].lower()
+        assert stored.result is None
+        assert stored.error_code is None
+        assert "timed out" in stored.error_message.lower()
 
 
 def _make_analyzer(thumbprint: uuid.UUID) -> MagicMock:
