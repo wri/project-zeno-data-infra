@@ -8,7 +8,12 @@ from app.analysis.common.analysis import FeatureTooSmallError
 from app.domain.analyzers.analyzer import Analyzer
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
-from app.models.common.analysis import AnalysisStatus, AnalyticsIn, AnalyticsOut
+from app.models.common.analysis import (
+    AnalysisErrorCode,
+    AnalysisStatus,
+    AnalyticsIn,
+    AnalyticsOut,
+)
 
 
 def resource_thumbprint(analytics_in: AnalyticsIn, analyzer: Analyzer) -> uuid.UUID:
@@ -100,15 +105,8 @@ class AnalysisService:
                     "error_details": str(e),
                 }
             )
-            self.analytics_resource.status = AnalysisStatus.failed
-            self.analytics_resource.result = {"error": str(e)}
-            await self.analysis_repository.store_analysis(
-                self.analytics_resource_id,
-                Analysis(
-                    metadata=self.analytics_resource.metadata,
-                    result=self.analytics_resource.result,
-                    status=self.analytics_resource.status,
-                ),
+            await self._store_failure(
+                error_code=AnalysisErrorCode.area_too_small, error_message=str(e)
             )
         except TimeoutError as e:
             logging.warning(
@@ -119,18 +117,10 @@ class AnalysisService:
                     "error_details": str(e),
                 }
             )
-            self.analytics_resource.status = AnalysisStatus.failed
-            self.analytics_resource.result = {
-                "error": "Analysis timed out. Try a smaller AOI or a shorter "
-                "date range."
-            }
-            await self.analysis_repository.store_analysis(
-                self.analytics_resource_id,
-                Analysis(
-                    metadata=self.analytics_resource.metadata,
-                    result=self.analytics_resource.result,
-                    status=self.analytics_resource.status,
-                ),
+            await self._store_failure(
+                error_code=AnalysisErrorCode.timed_out,
+                error_message="Analysis timed out. Try a smaller AOI or a shorter "
+                "date range.",
             )
         except Exception as e:
             logging.error(
@@ -146,16 +136,28 @@ class AnalysisService:
                     "stack_trace": traceback.format_exc(),
                 }
             )
-            self.analytics_resource.status = AnalysisStatus.failed
-            self.analytics_resource.result = {"error": str(e)}
-            await self.analysis_repository.store_analysis(
-                self.analytics_resource_id,
-                Analysis(
-                    metadata=self.analytics_resource.metadata,
-                    result=self.analytics_resource.result,
-                    status=self.analytics_resource.status,
-                ),
-            )
+            # The reason is internal, so it stays in the log.
+            await self._store_failure()
+
+    async def _store_failure(
+        self,
+        error_code: AnalysisErrorCode | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        self.analytics_resource.status = AnalysisStatus.failed
+        self.analytics_resource.result = None
+        self.analytics_resource.error_code = error_code
+        self.analytics_resource.message = error_message
+        await self.analysis_repository.store_analysis(
+            self.resource_thumbprint(),
+            Analysis(
+                metadata=self.analytics_resource.metadata,
+                result=None,
+                status=AnalysisStatus.failed,
+                error_code=error_code,
+                error_message=error_message,
+            ),
+        )
 
     def get_status(self) -> AnalysisStatus:
         return self.analytics_resource.status or AnalysisStatus.pending
@@ -166,11 +168,19 @@ class AnalysisService:
         analysis: Analysis = await self.analysis_repository.load_analysis(
             self.analytics_resource_id
         )
+        if analysis.status == AnalysisStatus.failed and analysis.error_code is None:
+            # A failure with a code is kept: an area stays too small, and a request
+            # that timed out would likely use as much compute to time out again.
+            # Any other, such as a crash or a failure stored before there were
+            # codes, is run again.
+            analysis = Analysis(metadata=None, result=None, status=None)
 
         self.analytics_resource = AnalyticsOut(
             metadata=analysis.metadata or data.model_dump(),
             result=analysis.result,
             status=analysis.status,
+            error_code=analysis.error_code,
+            message=analysis.error_message,
         )
 
         if self.analytics_resource.status is None:  # store placeholder immediately

@@ -10,7 +10,7 @@ from botocore.exceptions import ClientError
 from app.analysis.common.analysis import EnumEncoder
 from app.domain.models.analysis import Analysis
 from app.domain.repositories.analysis_repository import AnalysisRepository
-from app.models.common.analysis import AnalysisStatus
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus
 from app.models.common.areas_of_interest import CustomAreaOfInterest
 
 RESULTS_BUCKET_NAME = os.getenv("ANALYSIS_RESULTS_BUCKET_NAME", None)
@@ -130,6 +130,8 @@ class AwsDynamoDbS3AnalysisRepository(AnalysisRepository):
         )
         status_value = item.get("status")
         status = AnalysisStatus(status_value) if status_value else None
+        error_code_value = item.get("error_code")
+        error_code = AnalysisErrorCode(error_code_value) if error_code_value else None
         s3_key = item.get("s3_result_key")  # This is the pointer to the result in S3
 
         # Hydrate custom AOI geometry from S3 if stored as a reference
@@ -168,7 +170,13 @@ class AwsDynamoDbS3AnalysisRepository(AnalysisRepository):
             }
         )
 
-        return Analysis(result=result_payload, metadata=metadata, status=status)
+        return Analysis(
+            result=result_payload,
+            metadata=metadata,
+            status=status,
+            error_code=error_code,
+            error_message=item.get("error_message"),
+        )
 
     async def store_analysis(self, resource_id: uuid.UUID, analytics: Analysis):
         s3_key = self._get_s3_key(resource_id)
@@ -199,6 +207,12 @@ class AwsDynamoDbS3AnalysisRepository(AnalysisRepository):
             ),  # Store the enum's value (string)
             "s3_result_key": s3_key,  # Always store the pointer, even if result is None
         }
+        # Results are only stored for saved analyses, so the reason for a failure
+        # goes on the item itself.
+        if analytics.error_code:
+            ddb_item["error_code"] = analytics.error_code.value
+        if analytics.error_message:
+            ddb_item["error_message"] = analytics.error_message
 
         logging.info(
             {

@@ -113,16 +113,16 @@ async def get_analysis(
         case AnalysisStatus.saved:
             message = "Analysis completed successfully."
         case AnalysisStatus.failed:
-            if analysis.result and "error" in analysis.result:
-                message = analysis.result["error"]
-            else:
-                message = "Analysis failed. Result is not available."
+            message = (
+                analysis.error_message or "Analysis failed. Result is not available."
+            )
         case _:
             response.headers["Retry-After"] = "1"
             message = "Resource is initializing, follow Retry-After header."
 
     return AnalyticsOut(
         status=analysis.status,
+        error_code=analysis.error_code,
         message=message,
         result=analysis.result,
         metadata={k: v for k, v in analysis.metadata.items() if not k.startswith("_")},
