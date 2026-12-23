@@ -10,7 +10,11 @@ from rioxarray.exceptions import NoDataInBounds
 from shapely import Geometry
 from shapely.geometry import box, mapping
 
-from app.analysis.common.analysis import FeatureTooSmallError
+from app.analysis.common.analysis import (
+    FeatureTooSmallError,
+    raise_if_between_pixel_centers,
+    with_grid_transform,
+)
 from app.domain.models.dataset import Dataset
 from app.domain.models.environment import Environment
 
@@ -185,6 +189,7 @@ class ZarrDatasetRepository:
     def _clip_xarr_to_geometry(self, xarr, geom):
         geojson = mapping(geom)
 
+        xarr = with_grid_transform(xarr)
         sliced = xarr.sel(
             x=slice(geom.bounds[0], geom.bounds[2]),
             y=slice(geom.bounds[3], geom.bounds[1]),
@@ -194,6 +199,7 @@ class ZarrDatasetRepository:
 
         # Exit early if the geometry is fully out of bounds of the dataset
         if sliced.size == 0:
+            raise_if_between_pixel_centers(xarr, geom)
             return sliced
 
         x_coords = sliced.x.values
