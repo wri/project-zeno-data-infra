@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated, ClassVar, List, Literal, Optional, Union, get_args
+from typing import Annotated, List, Literal, Optional, Union, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
@@ -21,9 +21,8 @@ CONFIDENCE_ORDER: tuple[AlertConfidence, ...] = get_args(AlertConfidence)
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
 DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
 UNSUPPORTED_AREA_TYPE = (
-    "VIIRS fire alerts support admin areas (GADM levels 0 to 2), protected, "
-    "key biodiversity and indigenous areas, and custom areas (custom_aoi or "
-    "feature_collection)."
+    "VIIRS fire alerts support admin, protected, key biodiversity and "
+    "indigenous areas, and custom areas (custom_aoi or feature_collection)."
 )
 
 
@@ -33,14 +32,10 @@ def parse_date(value: str) -> date:
     return datetime.strptime(value, "%Y-%m-%d").date()
 
 
-class ViirsAdminAoi(AdminAreaOfInterest):
-    max_admin_level: ClassVar[int] = 2
-
-
-# Admin areas are read from precomputed counts; the others are counted on the
-# fly from the alert points.
+# Admin areas down to level 2 are read from precomputed counts; deeper ones and
+# the other types are counted on the fly from the alert points.
 ViirsAoi = Union[
-    ViirsAdminAoi,
+    AdminAreaOfInterest,
     SavedCustomAreaOfInterest,
     CustomAreaOfInterest,
     ProtectedAreaOfInterest,

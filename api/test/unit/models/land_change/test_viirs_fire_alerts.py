@@ -33,8 +33,11 @@ class TestViirsFireAlertsAnalyticsIn:
         assert make_request()._analytics_name == "viirs_fire_alerts"
 
     # 2. The happy path for every supported level.
-    @pytest.mark.parametrize("admin_id", ["BRA", "BRA.14", "BRA.14.3"])
-    def test_accepts_admin_areas_at_levels_0_to_2(self, admin_id):
+    @pytest.mark.parametrize(
+        "admin_id",
+        ["BRA", "BRA.14", "BRA.14.3", "BRA.14.3.1", "BRA.14.3.1.2", "BRA.14.3.1.2.4"],
+    )
+    def test_accepts_admin_areas_at_every_level(self, admin_id):
         analytics_in = make_request(aoi={"type": "admin", "ids": [admin_id]})
 
         assert analytics_in.aoi.ids == [admin_id]
@@ -81,10 +84,10 @@ class TestViirsFireAlertsAnalyticsIn:
         with pytest.raises(ValidationError):
             make_request(alert_confidence=[])
 
-    # 5. The precomputed counts only go down to level 2.
-    def test_rejects_admin_areas_below_level_2(self):
+    # 5. Precomputed and on-the-fly areas can't share a request.
+    def test_rejects_admin_areas_above_and_below_level_2_together(self):
         with pytest.raises(ValidationError):
-            make_request(aoi={"type": "admin", "ids": ["BRA.14.3.1"]})
+            make_request(aoi={"type": "admin", "ids": ["BRA.14", "BRA.14.3.1"]})
 
     # 6. Custom areas are counted on the fly, saved or drawn.
     @pytest.mark.parametrize(

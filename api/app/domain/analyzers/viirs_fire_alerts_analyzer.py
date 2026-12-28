@@ -30,8 +30,9 @@ RESULT_COLUMNS = ["aoi_id", "aoi_type", "alert_date", "alert_confidence", "alert
 
 
 class ViirsFireAlertsAnalyzer(Analyzer):
-    """Count VIIRS fire alerts by day and confidence: admin areas from the
-    precomputed admin counts, other areas on the fly from the alert points.
+    """Count VIIRS fire alerts by day and confidence: admin areas down to
+    level 2 from the precomputed admin counts, other areas on the fly from the
+    alert points.
     The metadata states the first and latest alert dates in the admin counts,
     so a window reaching past either end shows where the counts begin and
     stop."""
@@ -57,7 +58,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
         analytics_in = self.input_model(**analysis.metadata)
         first_alert_date, latest_alert_date = await self.alert_date_range()
 
-        if analytics_in.aoi.type == "admin":
+        if analytics_in.aoi.has_precomputed_results():
             result = await self.counts_table.execute(
                 self.build_precomputed_query(analytics_in, analytics_in.aoi.ids)
             )

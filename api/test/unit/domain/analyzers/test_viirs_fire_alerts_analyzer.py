@@ -475,12 +475,18 @@ class TestViirsFireAlertsAnalyzerCustomAreas:
 
 
 @pytest.mark.parametrize(
-    "area_type", ["protected_area", "key_biodiversity_area", "indigenous_land"]
+    "area_type, area_id",
+    [
+        ("protected_area", "area-1"),
+        ("key_biodiversity_area", "area-1"),
+        ("indigenous_land", "area-1"),
+        ("admin", "BRA.14.3.1"),
+    ],
 )
-class TestViirsFireAlertsAnalyzerNamedAreas:
+class TestViirsFireAlertsAnalyzerAreasWithoutPrecomputedCounts:
     @pytest.mark.asyncio
-    async def test_named_area_counts_match_the_same_shape_as_a_custom_area(
-        self, tmp_path, area_type
+    async def test_counts_match_the_same_shape_as_a_custom_area(
+        self, tmp_path, area_type, area_id
     ):
         analyzer = make_analyzer(
             write_date_range_table(tmp_path),
@@ -489,22 +495,22 @@ class TestViirsFireAlertsAnalyzerNamedAreas:
                 (1.6, 0.4, date(2026, 8, 10), "high"),  # inside
                 (0.5, 1.5, date(2026, 8, 10), "high"),  # in the box, outside
             ],
-            geometries={"area-1": TRIANGLE},
+            geometries={area_id: TRIANGLE},
         )
-        named = make_custom_analysis({"type": area_type, "ids": ["area-1"]})
-        custom = make_custom_analysis(saved_areas("area-1"))
+        area = make_custom_analysis({"type": area_type, "ids": [area_id]})
+        custom = make_custom_analysis(saved_areas(area_id))
 
-        await analyzer.analyze(named)
+        await analyzer.analyze(area)
         await analyzer.analyze(custom)
 
-        assert named.result["alert_count"] == [2]
-        assert named.result == {**custom.result, "aoi_type": [area_type]}
+        assert area.result["alert_count"] == [2]
+        assert area.result == {**custom.result, "aoi_type": [area_type]}
 
     # The raw points still hold the partial newest day, which admin counts
     # leave out.
     @pytest.mark.asyncio
-    async def test_named_area_counts_stop_at_the_latest_complete_day(
-        self, tmp_path, area_type
+    async def test_counts_stop_at_the_latest_complete_day(
+        self, tmp_path, area_type, area_id
     ):
         analyzer = make_analyzer(
             write_date_range_table(tmp_path),
@@ -512,9 +518,9 @@ class TestViirsFireAlertsAnalyzerNamedAreas:
                 (1.5, 0.5, date(2026, 8, 20), "high"),  # latest complete day
                 (1.5, 0.5, date(2026, 8, 21), "high"),  # partial newest day
             ],
-            geometries={"area-1": TRIANGLE},
+            geometries={area_id: TRIANGLE},
         )
-        analysis = make_custom_analysis({"type": area_type, "ids": ["area-1"]})
+        analysis = make_custom_analysis({"type": area_type, "ids": [area_id]})
 
         await analyzer.analyze(analysis)
 
