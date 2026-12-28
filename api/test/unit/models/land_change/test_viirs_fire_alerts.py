@@ -114,11 +114,19 @@ class TestViirsFireAlertsAnalyticsIn:
 
         assert analytics_in.aoi.type == aoi["type"]
 
+    @pytest.mark.parametrize(
+        "area_type", ["protected_area", "key_biodiversity_area", "indigenous_land"]
+    )
+    def test_accepts_protected_key_biodiversity_and_indigenous_areas(self, area_type):
+        analytics_in = make_request(aoi={"type": area_type, "ids": ["1"]})
+
+        assert analytics_in.aoi.type == area_type
+
     # 7. Other area types get a 422 naming the supported ones; FastAPI turns a
     # ValidationError into the 422, and the router test checks that.
     def test_rejects_unsupported_area_types(self):
         with pytest.raises(ValidationError) as error:
-            make_request(aoi={"type": "protected_area", "ids": ["555625448"]})
+            make_request(aoi={"type": "oil_palm_concession", "ids": ["7"]})
 
         # One error naming the fix, not Pydantic's union of every type's errors.
         assert [e["msg"] for e in error.value.errors()] == [

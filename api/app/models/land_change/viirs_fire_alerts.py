@@ -21,8 +21,9 @@ CONFIDENCE_ORDER: tuple[AlertConfidence, ...] = get_args(AlertConfidence)
 # Full YYYY-MM-DD dates only; year-only values are not accepted.
 DATE_REGEX = r"^\d{4}-(0?[1-9]|1[012])-(0?[1-9]|[12][0-9]|3[01])$"
 UNSUPPORTED_AREA_TYPE = (
-    "VIIRS fire alerts support admin areas (GADM levels 0 to 2) and custom "
-    "areas (custom_aoi or feature_collection)."
+    "VIIRS fire alerts support admin areas (GADM levels 0 to 2), protected, "
+    "key biodiversity and indigenous areas, and custom areas (custom_aoi or "
+    "feature_collection)."
 )
 
 
@@ -36,9 +37,16 @@ class ViirsAdminAoi(AdminAreaOfInterest):
     max_admin_level: ClassVar[int] = 2
 
 
-# Admin areas are read from precomputed counts; custom areas are counted on the
+# Admin areas are read from precomputed counts; the others are counted on the
 # fly from the alert points.
-ViirsAoi = Union[ViirsAdminAoi, SavedCustomAreaOfInterest, CustomAreaOfInterest]
+ViirsAoi = Union[
+    ViirsAdminAoi,
+    SavedCustomAreaOfInterest,
+    CustomAreaOfInterest,
+    ProtectedAreaOfInterest,
+    KeyBiodiversityAreaOfInterest,
+    IndigenousAreaOfInterest,
+]
 SUPPORTED_AREA_TYPES = tuple(
     aoi_model.model_fields["type"].default for aoi_model in get_args(ViirsAoi)
 )
@@ -69,8 +77,8 @@ class ViirsFireAlertsAnalyticsIn(AnalyticsIn):
         description=(
             "Must be in YYYY-MM-DD date format, on or after start_date. An end "
             "date after the data is allowed, and the result's metadata states "
-            "latest_alert_date, where the counts end. Custom areas are counted "
-            "over the same days."
+            "latest_alert_date, where the counts end. Every area type is "
+            "counted over the same days."
         ),
         pattern=DATE_REGEX,
         examples=["2024-12-31"],

@@ -31,7 +31,7 @@ RESULT_COLUMNS = ["aoi_id", "aoi_type", "alert_date", "alert_confidence", "alert
 
 class ViirsFireAlertsAnalyzer(Analyzer):
     """Count VIIRS fire alerts by day and confidence: admin areas from the
-    precomputed admin counts, custom areas on the fly from the alert points.
+    precomputed admin counts, other areas on the fly from the alert points.
     The metadata states the first and latest alert dates in the admin counts,
     so a window reaching past either end shows where the counts begin and
     stop."""
@@ -65,7 +65,7 @@ class ViirsFireAlertsAnalyzer(Analyzer):
             # Bounded so a hung read fails the analysis instead of leaving it
             # pending.
             result = await asyncio.wait_for(
-                self.count_custom_areas(
+                self.count_areas_on_the_fly(
                     analytics_in, first_alert_date, latest_alert_date
                 ),
                 timeout=self.otf_timeout_seconds,
@@ -88,14 +88,14 @@ class ViirsFireAlertsAnalyzer(Analyzer):
             return None, None
         return date_range.first, date_range.latest
 
-    async def count_custom_areas(
+    async def count_areas_on_the_fly(
         self,
         analytics_in: ViirsFireAlertsAnalyticsIn,
         first_alert_date: Optional[str],
         latest_alert_date: Optional[str],
     ) -> Dict[str, list]:
-        """Count the alert points in each custom area, over the request's days
-        that the admin counts hold."""
+        """Count the alert points in each area, over the request's days that the
+        admin counts hold."""
         if first_alert_date is None or latest_alert_date is None:
             return {column: [] for column in RESULT_COLUMNS}
         # The raw points still hold the partial newest day, which the admin
@@ -123,9 +123,8 @@ class ViirsFireAlertsAnalyzer(Analyzer):
     async def read_areas(
         self, analytics_in: ViirsFireAlertsAnalyticsIn
     ) -> gpd.GeoDataFrame:
-        """Read the request's custom areas as aoi_id and geometry: a drawn area
-        from its features, a saved one from the geometry repository, once per
-        id."""
+        """Read the request's areas as aoi_id and geometry: a drawn area from its
+        features, any other from the geometry repository, once per id."""
         aoi = analytics_in.aoi
         if aoi.type == "feature_collection":
             geometries = [

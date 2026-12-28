@@ -472,3 +472,51 @@ class TestViirsFireAlertsAnalyzerCustomAreas:
         await analyzer.analyze(analysis)
 
         assert analysis.result == {column: [] for column in RESULT_COLUMNS}
+
+
+@pytest.mark.parametrize(
+    "area_type", ["protected_area", "key_biodiversity_area", "indigenous_land"]
+)
+class TestViirsFireAlertsAnalyzerNamedAreas:
+    @pytest.mark.asyncio
+    async def test_named_area_counts_match_the_same_shape_as_a_custom_area(
+        self, tmp_path, area_type
+    ):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[
+                (1.5, 0.5, date(2026, 8, 10), "high"),  # inside
+                (1.6, 0.4, date(2026, 8, 10), "high"),  # inside
+                (0.5, 1.5, date(2026, 8, 10), "high"),  # in the box, outside
+            ],
+            geometries={"area-1": TRIANGLE},
+        )
+        named = make_custom_analysis({"type": area_type, "ids": ["area-1"]})
+        custom = make_custom_analysis(saved_areas("area-1"))
+
+        await analyzer.analyze(named)
+        await analyzer.analyze(custom)
+
+        assert named.result["alert_count"] == [2]
+        assert named.result == {**custom.result, "aoi_type": [area_type]}
+
+    # The raw points still hold the partial newest day, which admin counts
+    # leave out.
+    @pytest.mark.asyncio
+    async def test_named_area_counts_stop_at_the_latest_complete_day(
+        self, tmp_path, area_type
+    ):
+        analyzer = make_analyzer(
+            write_date_range_table(tmp_path),
+            points=[
+                (1.5, 0.5, date(2026, 8, 20), "high"),  # latest complete day
+                (1.5, 0.5, date(2026, 8, 21), "high"),  # partial newest day
+            ],
+            geometries={"area-1": TRIANGLE},
+        )
+        analysis = make_custom_analysis({"type": area_type, "ids": ["area-1"]})
+
+        await analyzer.analyze(analysis)
+
+        assert analysis.result["alert_date"] == ["2026-08-20"]
+        assert analysis.metadata["latest_alert_date"] == "2026-08-20"

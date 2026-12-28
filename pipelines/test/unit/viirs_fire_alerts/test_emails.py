@@ -5,12 +5,12 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 import pyarrow.parquet as pq
-from shapely.geometry import box
-
+import pytest
 from pipelines.aois.stages import write_geoparquet
 from pipelines.test.unit.conftest import custom_aoi_rows
 from pipelines.viirs_fire_alerts import emails
 from pipelines.zeno_api import Subscription
+from shapely.geometry import box
 
 
 def _subscription(email, dashboard_id, aoi_id, aoi_type="admin", dataset="viirs"):
@@ -57,6 +57,17 @@ def test_email_subscriptions_keeps_viirs_on_covered_aoi_types():
         ("d2", "8f0c"),
     ]
     assert skipped == [integrated, unknown_type]
+
+
+@pytest.mark.parametrize(
+    "aoi_type", ["protected_area", "key_biodiversity_area", "indigenous_land"]
+)
+def test_email_subscriptions_keeps_protected_key_biodiversity_and_indigenous_areas(
+    aoi_type,
+):
+    subscription = _subscription("a@x.org", "d1", "555", aoi_type=aoi_type)
+
+    assert emails.email_subscriptions([subscription]) == ([subscription], [])
 
 
 def test_new_detections_are_those_not_yet_emailed():
