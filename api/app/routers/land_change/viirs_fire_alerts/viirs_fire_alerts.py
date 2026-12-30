@@ -134,8 +134,9 @@ def get_analysis_repository(request: Request) -> AnalysisRepository:
 
 
 def get_alert_points_repository() -> FireAlertPointsRepository:
-    """The alert points the VIIRS pipeline appends daily; custom areas are
-    counted from them. The table is in the same catalog as custom AOIs."""
+    """The alert points the VIIRS pipeline appends daily; every area without
+    precomputed counts is counted from them. The table is in the same catalog as
+    custom AOIs."""
     return IcebergFireAlertPointsRepository(get_custom_aoi_catalog, ALERT_POINTS_TABLE)
 
 
@@ -177,7 +178,8 @@ def create_analysis_service(
             ),
             "time_basis": "daily",
             "coverage": (
-                "last 365 days, global, GADM admin levels 0-2, saved and "
+                "last 365 days, global, GADM admin levels 0-5, protected "
+                "areas, key biodiversity areas, indigenous lands, saved and "
                 "drawn custom areas"
             ),
         }

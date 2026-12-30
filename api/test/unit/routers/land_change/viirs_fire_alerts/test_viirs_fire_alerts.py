@@ -196,13 +196,12 @@ def test_latest_returns_503_and_retries_when_the_data_has_no_dates(monkeypatch):
     assert len(queried) == 2
 
 
-# 4. Area types other than admin and custom areas get a 422 naming the
-# supported ones.
+# 4. Unsupported area types get a 422 naming the supported ones.
 def test_analytics_request_for_an_unsupported_area_type_gets_422(api):
     stop_before_analysis()
 
     response = post_analytics(
-        api, request(aoi={"type": "protected_area", "ids": ["555625448"]})
+        api, request(aoi={"type": "oil_palm_concession", "ids": ["7"]})
     )
 
     assert response.status_code == 422
