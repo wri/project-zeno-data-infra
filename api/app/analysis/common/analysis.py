@@ -25,9 +25,15 @@ LAND_FILTER_CLASSES = {
 
 
 class FeatureTooSmallError(Exception):
-    """Raised when an AOI is too small to contain any pixel centroids."""
+    """Raised when an AOI is too small to contain any pixel centroids. The
+    message is shown to users, who may not know what an AOI is."""
 
-    pass
+    def __init__(
+        self,
+        message: str = "Geometry specified is too small to be analyzed. "
+        "Please choose a larger geometry.",
+    ):
+        super().__init__(message)
 
 
 async def get_geojson(aoi, aoi_geometry_repository: AoiGeometryRepository | None):
@@ -42,9 +48,34 @@ async def get_geojson(aoi, aoi_geometry_repository: AoiGeometryRepository | None
     return [mapping(geometry) for geometry in geometries]
 
 
+def with_grid_transform(xarr):
+    """The full grid with its transform written to it. A slice one pixel wide or
+    high can't work out its own pixel size, and without a transform to fall back
+    on, rioxarray would clip it in the wrong place and find no data."""
+    if xarr.sizes.get("x", 0) < 2 or xarr.sizes.get("y", 0) < 2:
+        return xarr
+    return xarr.rio.write_transform(xarr.rio.transform(recalc=True))
+
+
+def raise_if_between_pixel_centers(xarr, geom) -> None:
+    """Raise if geom, whose bounds hold no pixel center, is inside the grid. It
+    is then too small to analyze, not outside of the dataset."""
+    if xarr.sizes.get("x", 0) < 2 or xarr.sizes.get("y", 0) < 2:
+        return
+    min_x, min_y, max_x, max_y = xarr.rio.bounds(recalc=True)
+    if (
+        min_x <= geom.bounds[0]
+        and geom.bounds[2] <= max_x
+        and min_y <= geom.bounds[1]
+        and geom.bounds[3] <= max_y
+    ):
+        raise FeatureTooSmallError()
+
+
 def clip_zarr_to_geojson(xarr: xr.Dataset, geojson):
     geom = shape(geojson)
 
+    xarr = with_grid_transform(xarr)
     sliced: xr.Dataset = xarr.sel(
         x=slice(geom.bounds[0], geom.bounds[2]),
         y=slice(geom.bounds[3], geom.bounds[1]),
@@ -55,12 +86,13 @@ def clip_zarr_to_geojson(xarr: xr.Dataset, geojson):
     # Exit early if the geometry is fully out of bounds of the dataset, so all the
     # data variables are already empty. Will take Justin's better fix.
     if all(d.size == 0 for d in sliced.data_vars.values()):
+        raise_if_between_pixel_centers(xarr, geom)
         return sliced
 
     try:
         clipped = sliced.rio.clip([geojson])
     except NoDataInBounds:
-        raise FeatureTooSmallError("AOI is too small. Please select a larger AOI ")
+        raise FeatureTooSmallError()
     return clipped
 
 

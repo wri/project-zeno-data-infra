@@ -5,6 +5,7 @@ import rioxarray  # noqa: F401 — needed for .rio accessor
 import xarray as xr
 from shapely.geometry import Polygon, box
 
+from app.analysis.common.analysis import FeatureTooSmallError
 from app.domain.models.dataset import Dataset
 from app.domain.models.environment import Environment
 from app.domain.repositories.zarr_dataset_repository import ZarrDatasetRepository
@@ -156,6 +157,28 @@ class TestClipXarrToGeometryLazyPath:
         # Should still return something valid
         assert result.sizes["x"] > 0
         assert result.sizes["y"] > 0
+
+    def test_small_region_polygon_without_pixel_centres_is_too_small(self):
+        """A polygon whose bbox overlaps the grid but contains no pixel centres
+        is a permanent property of the AOI, so it must raise FeatureTooSmallError
+        and not a bare rioxarray NoDataInBounds."""
+        data = da.full((500, 500), 42, dtype=np.int32, chunks=(250, 250))
+        x_coords = np.linspace(0.5, 499.5, 500)
+        y_coords = np.linspace(499.5, 0.5, 500)
+        arr = xr.DataArray(data, dims=("y", "x"), coords={"y": y_coords, "x": x_coords})
+        arr.rio.write_crs("EPSG:4326", inplace=True)
+        arr.rio.write_nodata(0, inplace=True)
+        arr.name = "small_test"
+
+        # Pixel centres sit at x.5 / y.5. This diagonal sliver's bbox contains
+        # the centre (100.5, 100.5), so the slice is non-empty and reaches
+        # rio.clip, but the sliver passes above that centre and covers none.
+        clip_geom = Polygon(
+            [(100.0, 100.2), (100.8, 101.0), (100.8, 100.95), (100.0, 100.15)]
+        )
+
+        with pytest.raises(FeatureTooSmallError):
+            self.repo._clip_xarr_to_geometry(arr, clip_geom)
 
 
 class TestResolveZarrUri:

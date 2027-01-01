@@ -12,7 +12,7 @@ from app.infrastructure.persistence.aws_dynamodb_s3_analysis_repository import (
     GEOMETRY_S3_PREFIX,
     AwsDynamoDbS3AnalysisRepository,
 )
-from app.models.common.analysis import AnalysisStatus
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus
 from app.models.common.areas_of_interest import CustomAreaOfInterest
 
 TEST_CATEGORY = "integration_tests"
@@ -202,6 +202,29 @@ class TestLoadingAnalysis:
             metadata={"val1": 12, "val2": "test", "val3": {"key": "value"}},
             status=AnalysisStatus.failed,
         )
+
+    @pytest.mark.asyncio
+    async def test_failed_analysis_keeps_its_error(self, dynamodb_and_s3):
+        dynamodb_table, s3_client, moto_server = dynamodb_and_s3
+        repo = AwsDynamoDbS3AnalysisRepository(
+            TEST_CATEGORY, dynamodb_table, s3_client, moto_server
+        )
+        failed = Analysis(
+            result=None,
+            metadata={"val1": 12},
+            status=AnalysisStatus.failed,
+            error_code=AnalysisErrorCode.area_too_small,
+            error_message="Geometry is too small.",
+        )
+        await repo.store_analysis(DUMMY_UUID, failed)
+        assert await repo.load_analysis(DUMMY_UUID) == failed
+
+        # Storing the analysis again without an error clears the old one.
+        pending = Analysis(
+            result=None, metadata={"val1": 12}, status=AnalysisStatus.pending
+        )
+        await repo.store_analysis(DUMMY_UUID, pending)
+        assert await repo.load_analysis(DUMMY_UUID) == pending
 
     @pytest.mark.asyncio
     async def test_store_initial_analysis_and_load_successfully(self, dynamodb_and_s3):

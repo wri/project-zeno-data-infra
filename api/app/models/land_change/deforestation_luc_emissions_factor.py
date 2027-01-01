@@ -3,7 +3,7 @@ from typing import Annotated, ClassVar, List, Optional, Union
 
 from pydantic import Field, PrivateAttr, model_validator
 
-from app.models.common.analysis import AnalysisStatus, AnalyticsIn
+from app.models.common.analysis import AnalysisErrorCode, AnalysisStatus, AnalyticsIn
 from app.models.common.areas_of_interest import (
     AdminAreaOfInterest,
 )
@@ -138,6 +138,7 @@ class DeforestationLUCEmissionsFactorAnalytics(StrictBaseModel):
     metadata: Optional[dict] = None
     message: Optional[str] = None
     status: Optional[AnalysisStatus] = None
+    error_code: Optional[AnalysisErrorCode] = None
 
     model_config = {
         "from_attributes": True,
